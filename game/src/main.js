@@ -104,12 +104,20 @@ function card() {
   line(c,'M419 332H624M656 332H861','#c69659',1.3); star(c,640,332,7,P.gold);
   if(title) {
     type(c,'Find the shifts in either picture before time runs out.',640,360,`19px ${FONT}`,P.ivory);
+    // Names and their grade labels sit in two columns; a name that would run into the column's
+    // right edge is set a size smaller rather than allowed to collide with the label.
+    const fitted=(str,x,y,size,maxWidth)=>{
+      c.font=`bold ${size}px ${FONT}`;
+      const width=c.measureText(str).width;
+      const shown=width>maxWidth?Math.floor(size*maxWidth/width):size;
+      type(c,str,x,y,`bold ${shown}px ${FONT}`,P.ivory,'left');
+    };
     scenes.forEach((s,i)=>{
       const y=408+i*48;
       oval(c,431,y,14,14,'#183142',P.brass,1.4);
       type(c,i+1,431,y+1,`bold 16px ${FONT}`,P.gold);
-      type(c,s.name,461,y,`bold 20px ${FONT}`,P.ivory,'left');
-      type(c,s.differences.length+' shifts',857,y,`bold 15px ${FONT_UI}`,P.mint,'right');
+      fitted(s.name,461,y,20,236);
+      type(c,`${s.grade}  ·  ${s.differences.length} shifts`,857,y,`bold 15px ${FONT_UI}`,P.mint,'right');
       if(i<2) line(c,`M420 ${y+24}h440`,'#9ccac038',1);
     });
     type(c,`${RULES.clock/60} MINUTES    /    +${RULES.sceneBonus}s PER SCENE    /    −${RULES.wrongCost}s PER MISS`,640,554,`bold 14px ${FONT_UI}`,P.paper,'center',1);

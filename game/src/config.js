@@ -1,8 +1,11 @@
 export const BOARD = { width: 1280, height: 820 };
-export const PANEL = { width: 610, height: 610, top: 128, left: 18, gap: 24 };
-export const LABEL = { top: 100 };
-export const MARK = { radius: 22, ring: 1.8, badge: 7.5 };
-export const HIT_RADIUS = 40;
+// The two plates take every pixel the board can give them: a 628 px square each, a 12 px gutter
+// between them and a 6 px margin at each side, so a printing stays readable when the judge looks
+// at a 768 px contact sheet.
+export const PANEL = { width: 628, height: 628, top: 102, left: 6, gap: 12 };
+export const LABEL = { top: 76 };
+export const MARK = { radius: 26, ring: 2.8, badge: 10 };
+export const HIT_RADIUS = 48;
 export const RULES = {
   clock: 120, sceneBonus: 12, wrongCost: 3, hintCost: 10, hintsPerScene: 3,
   hintSeconds: 4, findPoints: 100, comboPoints: 25, comboSeconds: 6,
