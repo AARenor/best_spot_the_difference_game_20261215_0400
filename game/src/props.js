@@ -114,16 +114,17 @@ function lamp(ctx, p, K, v) {
   disc(ctx, p.x, drop + 8, 5.5, K.ink, null);
 }
 
-/** A hanging rail of pans. 1: three pans. 2: rail lower. */
+/** A hanging rail of pans. 1: three pans. 2: the last pan turns copper. */
 function rail(ctx, p, K, v) {
   p = { ...p, x: p.x + p.w / 2 };
-  const y = p.y + (v === 2 ? 16 : 0);
+  const y = p.y;
   line(ctx, p.x - p.w / 2, y, p.x + p.w / 2, y, K.ink, 5);
   const n = v === 1 ? 3 : 4;
   for (let i = 0; i < n; i++) {
     const cx = p.x - p.w / 2 + (p.w / (n + 1)) * (i + 1);
     line(ctx, cx, y, cx, y + p.h * 0.34, K.ink, 3);
-    disc(ctx, cx, y + p.h * 0.34 + p.h * 0.36, p.h * 0.34, i % 2 === 0 ? K.rust : K.slab, K.ink, 3.2);
+    const copper = v === 2 && i === 3;
+    disc(ctx, cx, y + p.h * 0.34 + p.h * 0.36, p.h * 0.34, copper ? K.ochre : i % 2 === 0 ? K.rust : K.slab, K.ink, 3.2);
   }
 }
 
@@ -145,14 +146,21 @@ function card(ctx, p, K, v) {
   }
 }
 
-/** A window on the morning. 1: a pane open. 2: warmer sky. */
+/** A window on the morning. 1: one lower pane propped open. 2: the sun sits on the other side. */
 function windowProp(ctx, p, K, v) {
-  box(ctx, p.x, p.y, p.w, p.h, v === 2 ? K.skyLow : K.sky, K.ink, 4, 4);
-  disc(ctx, p.x + p.w * 0.72, p.y + p.h * 0.3, p.h * 0.1, K.ochre, K.ink, 2.6);
-  if (v === 1) poly(ctx, [[p.x, p.y], [p.x + p.w * 0.58, p.y], [p.x, p.y + p.h * 0.5]], K.cream, K.ink, true, 3.2);
-  else {
-    line(ctx, p.x + p.w / 2, p.y, p.x + p.w / 2, p.y + p.h, K.ink, 4.4);
-    line(ctx, p.x, p.y + p.h / 2, p.x + p.w, p.y + p.h / 2, K.ink, 4.4);
+  box(ctx, p.x, p.y, p.w, p.h, K.sky, K.ink, 4, 4);
+  const sunX = v === 2 ? p.x + p.w * 0.26 : p.x + p.w * 0.72;
+  disc(ctx, sunX, p.y + p.h * 0.3, p.h * 0.1, K.ochre, K.ink, 2.6);
+  line(ctx, p.x + p.w / 2, p.y, p.x + p.w / 2, p.y + p.h, K.ink, 4.4);
+  line(ctx, p.x, p.y + p.h / 2, p.x + p.w, p.y + p.h / 2, K.ink, 4.4);
+  if (v === 1) {
+    // The lower-left pane swings out on its hinge: one change, where the player can ring it.
+    const x0 = p.x + 8;
+    const x1 = p.x + p.w / 2 - 6;
+    const y0 = p.y + p.h / 2 + 8;
+    const y1 = p.y + p.h - 8;
+    poly(ctx, [[x0, y0], [x1, y0], [x0 + (x1 - x0) * 0.42, y1]], K.cream, K.ink, true, 3.4);
+    line(ctx, x0, y1, x0 + (x1 - x0) * 0.42, y1, K.slabDark, 4);
   }
   box(ctx, p.x - 7, p.y + p.h, p.w + 14, 13, K.cream, K.ink, 3, 3);
 }

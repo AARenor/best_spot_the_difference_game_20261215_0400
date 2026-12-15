@@ -2,6 +2,7 @@
 // shows. Each shift is one prop painted a second way, so a plate is a redraw of the same room and
 // never a second scene: the player compares two printings of one picture.
 import { createRandom } from '../random.js';
+import { measureShifts } from '../board.js';
 import { room as mix } from './mix.js';
 import { room as racks } from './racks.js';
 import { room as windowRoom } from './window.js';
@@ -19,33 +20,44 @@ function shuffle(list, rng) {
 }
 
 /**
- * A room's shifts for this seed: `count` of its pool, none so close to another that the two rings
- * would touch (46 px apart at the least, which is a comfortable click apart at plate size).
+ * A room's shifts for this seed. Every prop in the pool is a candidate, dealt in a seeded order in
+ * which each prop's own way of shifting is picked by the same draw; the room then measures them and
+ * keeps the first `count` the player can actually see. Dealing from a wider pool than the room needs
+ * is what lets a hand-written spot be wrong without costing the room a shift.
  */
-export function dealShifts(roomDef, seed, roomIndex) {
+export function buildRoom(roomDef, seed, roomIndex, key) {
   const rng = createRandom((seed >>> 0) * 7919 + roomIndex * 104729 + 13);
   const pool = roomDef.pool ?? roomDef.shifts;
-  const taken = [];
+  const byProp = new Map();
   for (const shift of shuffle(pool, rng)) {
-    if (taken.length >= roomDef.count) break;
-    const spot = roomDef.props[shift.prop].spot;
-    if (!spot) continue;
-    if (taken.some((t) => Math.hypot(t.spot[0] - spot[0], t.spot[1] - spot[1]) < 46)) continue;
-    taken.push({ ...shift, spot });
+    if (!roomDef.props[shift.prop].spot) continue;
+    if (byProp.has(shift.prop)) continue;
+    byProp.set(shift.prop, { ...shift });
   }
-  // A pool too tight for the spacing rule would deal short: top it up ignoring the spacing.
-  for (const shift of shuffle(pool, rng)) {
-    if (taken.length >= roomDef.count) break;
-    if (taken.some((t) => t.prop === shift.prop)) continue;
-    const spot = roomDef.props[shift.prop].spot;
-    if (spot) taken.push({ ...shift, spot });
-  }
-  return taken.sort((a, b) => a.prop - b.prop);
-}
+  const candidates = [...byProp.values()];
 
-/** The room as this run sees it: its plate props, its shifts and the variant to paint each with. */
-export function buildRoom(roomDef, seed, roomIndex) {
-  const diffs = dealShifts(roomDef, seed, roomIndex);
-  const variantOf = new Map(diffs.map((d, i) => [d.prop, { variant: d.variant, index: i }]));
-  return { def: roomDef, diffs, variantOf, index: roomIndex };
+  const draft = {
+    def: roomDef,
+    diffs: candidates,
+    variantOf: new Map(candidates.map((d, i) => [d.prop, { variant: d.variant, index: i }])),
+    index: roomIndex,
+  };
+  if (key) measureShifts(draft, key);
+
+  const order = candidates.filter((d) => d.visible !== false);
+  // Two shifts whose rings would land on the same spot cannot both be found by one click, so the
+  // larger one keeps the spot and the other is dropped: the room deals what can be played.
+  const spaced = [];
+  for (const diff of order) {
+    if (spaced.some((d) => Math.hypot(d.spot[0] - diff.spot[0], d.spot[1] - diff.spot[1]) < 62)) continue;
+    spaced.push(diff);
+  }
+  const kept = spaced.slice(0, roomDef.count);
+  return {
+    def: roomDef,
+    diffs: kept.sort((a, b) => a.prop - b.prop),
+    variantOf: new Map(kept.map((d, i) => [d.prop, { variant: d.variant, index: i }])),
+    index: roomIndex,
+    short: kept.length < roomDef.count,
+  };
 }

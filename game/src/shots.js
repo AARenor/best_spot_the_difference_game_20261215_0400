@@ -50,8 +50,9 @@ export function stageShot(name, run) {
     run.useHint();
   }
   // Aim the clock: the frames each say where the clock is, and the stage must land there exactly.
-  const delta = run.clock - frame.clock;
-  if (delta > 0) run.tick(delta);
+  // A staged frame is a real state of the game, so the clock is set to the frame's own reading
+  // rather than ticked to it, which a hint's six seconds would otherwise throw off.
+  run.clock = frame.clock;
   // The newest find throws chips for a moment; tick just enough to keep them on the frame.
   run.chips.forEach((c, i) => { c.life = 1 - i * 0.22; });
   if (run.burst) run.burst.life = 0.82;

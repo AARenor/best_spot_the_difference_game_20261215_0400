@@ -58,6 +58,12 @@ const pool = [
   { prop: 1, variant: 2, note: 'the picture frame runs taller' },
   { prop: 5, variant: 1, note: 'a jar lid turns ochre' },
   { prop: 12, variant: 1, note: 'the cup slides across the counter' },
+  { prop: 18, variant: 1, note: 'the stool seat drops' },
+  { prop: 18, variant: 2, note: 'the stool loses its rung' },
+  { prop: 9, variant: 2, note: 'the till shows two keys' },
+  { prop: 13, variant: 2, note: 'the slate gains an ochre border' },
+  { prop: 15, variant: 2, note: 'the flour sack loses its label' },
+  { prop: 16, variant: 1, note: 'the cat tucks its tail' },
 ];
 
 export const room = {

@@ -31,9 +31,9 @@ function boxLine(ctx, K, x, y, w) {
 
 const props = [
   // wall, right of the rack
-  { p: PROPS.windowProp, x: 408, y: 54, w: 170, h: 128, spot: [493, 118, 62] },
-  { p: PROPS.clock, x: 416, y: 62, w: 88, h: 88, spot: [416, 62, 42] },
-  { p: PROPS.rail, x: 550, y: 218, w: 150, h: 62, spot: [550, 262, 44] },
+  { p: PROPS.windowProp, x: 414, y: 54, w: 168, h: 126, spot: [498, 117, 62] },
+  { p: PROPS.clock, x: 324, y: 76, w: 78, h: 78, spot: [363, 115, 40] },
+  { p: PROPS.rail, x: 545, y: 218, w: 156, h: 62, spot: [545, 262, 44] },
   // on the rack's shelves (tops at 252, 332, 412)
   { p: PROPS.tray, x: 30, y: 202, w: 122, h: 50, spot: [91, 226, 60] },
   { p: PROPS.jar, x: 164, y: 192, w: 40, h: 60, spot: [184, 220, 30] },
@@ -71,7 +71,7 @@ const pool = [
   { prop: 15, variant: 1, note: 'the cat tucks its tail' },
   { prop: 16, variant: 1, note: 'the stool seat drops' },
   { prop: 17, variant: 2, note: 'the herb grows a taller pot' },
-  { prop: 0, variant: 1, note: 'a window pane stands open' },
+  { prop: 0, variant: 1, spot: [462, 172, 52], note: 'the lower window pane stands open' },
   { prop: 2, variant: 2, note: 'the rail lowers a notch' },
   { prop: 1, variant: 2, note: 'the clock hands stand at another hour' },
 ];

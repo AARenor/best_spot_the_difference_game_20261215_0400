@@ -41,7 +41,7 @@ const shifts = [
   { prop: 12, variant: 2, note: 'the cat folds its ears' },
   { prop: 13, variant: 1, note: 'the paper bag sits shorter' },
   { prop: 3, variant: 2, note: 'the clock hands stand at another hour' },
-  { prop: 0, variant: 1, note: 'a window pane stands open' },
+  { prop: 0, variant: 1, spot: [70, 140, 44], note: 'the lower window pane stands open' },
   { prop: 8, variant: 2, note: 'the loaves brown a shade' },
 ];
 

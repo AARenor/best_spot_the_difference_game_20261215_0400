@@ -5,6 +5,11 @@ import { RULES, KEYS } from './config.js';
 import { buildRoom, ROOMS } from './rooms/index.js';
 import { MARK } from './config.js';
 
+/** The palette key a room paints with, by the room's own id. */
+function keyFor(id) {
+  return KEYS[id === 'mix' ? 'dawn' : id === 'racks' ? 'morning' : 'open'];
+}
+
 export function createRun(seed) {
   const run = {
     seed: (Number(seed) >>> 0) || 1,
@@ -30,7 +35,7 @@ export function createRun(seed) {
   };
 
   run.restart = () => {
-    run.rooms = ROOMS.map((def, i) => buildRoom(def, run.seed, i));
+    run.rooms = ROOMS.map((def, i) => buildRoom(def, run.seed, i, keyFor(def.id)));
     run.index = 0;
     run.found = [];
     run.clock = RULES.clock;
@@ -53,9 +58,12 @@ export function createRun(seed) {
 
   const room = () => run.rooms[run.index];
   run.room = room;
-  run.key = () => KEYS[room().def.id === 'mix' ? 'dawn' : room().def.id === 'racks' ? 'morning' : 'open'];
+  run.key = () => keyFor(room().def.id);
   run.scene = () => room().def;
   run.foundHere = () => run.found.filter((f) => f.room === run.index).length;
+  // How many shifts this room actually deals: a change another prop paints over is dropped, so the
+  // count on screen is the count the player must find.
+  run.here = () => room().diffs.length;
   run.remaining = () => room().diffs.length - run.foundHere();
   run.totalRemaining = () => run.rooms.reduce((n, r, i) => n + r.diffs.length - run.found.filter((f) => f.room === i).length, 0);
   run.totalFound = () => run.found.length;

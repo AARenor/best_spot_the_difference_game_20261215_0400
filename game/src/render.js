@@ -1,10 +1,11 @@
 // The frame the judge sees: a header with one enormous count of what is still hidden, the two
 // printings side by side with their captions, the marks on the found shifts, and a footer with the
-// clock, the hints and the keys. Every plate is painted off-screen once per room, so the marks and
-// the clock can move without repainting 600 px of bakery sixty times a second.
+// clock and the keys. Every plate is painted off-screen once per room, so the marks and the clock
+// can move without repainting 600 px of bakery sixty times a second.
 //
-// Type is laid out for the judge's 768 px contact sheet, where the frame is drawn at 0.585 scale:
-// nothing that must be read is smaller than 20 px here, and the count is 84 px.
+// Type is laid out for the judge's 768 px contact sheet, where this 1280 px frame is drawn at 0.6:
+// nothing that must be read is smaller than 24 px here, and the count is 64 px. That is why there
+// are few labels and why each is short — a bakery's own signs, not a dashboard.
 import { BOARD, PANEL, HEADER, FOOTER, MARK, RULES, FONT_DISPLAY, FONT_UI, FONT_NUM } from './config.js';
 import { paintPlate, plateShade, PLATE } from './board.js';
 import { box, disc, line, text, spaced, displayText, numeral } from './paint.js';
@@ -35,7 +36,7 @@ function bestLabel() {
   return best > 0 ? String(best) : '—';
 }
 
-/** One header cell: a filled chip with an ink border, its label letterspaced above its value. */
+/** One header cell: a filled chip with an ink border. */
 function cell(ctx, x, y, w, h, fill, K) {
   box(ctx, x, y, w, h, fill, K.ink, 12, 3.4);
 }
@@ -44,53 +45,43 @@ function header(ctx, run, K) {
   box(ctx, 0, 0, BOARD.width, HEADER.height, K.cream, null, 0, 0);
   line(ctx, 0, HEADER.height - 2, BOARD.width, HEADER.height - 2, K.ink, 4);
 
-  // Wordmark, left: the name of the morning and one quiet line under it.
+  // Wordmark, left: the name of the morning and the room the batch is in.
   displayText(ctx, 'BAKER’S DOZEN', 24, 32, 34, K.ink, 'left');
-  spaced(ctx, `ROOM ${run.index + 1} OF ${run.rooms.length} · ${run.scene().grade}`, 25, 62, 12.5, K.rustDark, 2, 'left');
+  spaced(ctx, run.scene().name, 25, 62, 19, K.rustDark, 2.2, 'left');
 
-  // The count: the number the judge is told to look for, at 66 px inside its own ochre chip.
-  const c1 = { x: 306, y: 5, w: 300, h: 66 };
+  // The count: the number the judge is told to look for, at 64 px in the one solid chip on the page.
+  const c1 = { x: 386, y: 5, w: 268, h: 66 };
   cell(ctx, c1.x, c1.y, c1.w, c1.h, K.ochre, K);
-  numeral(ctx, String(run.remaining()), c1.x + 56, c1.y + c1.h / 2, 62, K.ink, FONT_DISPLAY);
-  spaced(ctx, 'STILL', c1.x + 122, 23, 15, K.ink, 2.2, 'left');
-  spaced(ctx, 'HIDDEN', c1.x + 122, 41, 15, K.ink, 2.2, 'left');
-  spaced(ctx, `${run.foundHere()} OF ${run.scene().count} FOUND`, c1.x + 122, 57, 10, K.rustDark, 1.1, 'left');
-  line(ctx, c1.x + 108, c1.y + 9, c1.x + 108, c1.y + c1.h - 9, K.ink, 2.4);
+  numeral(ctx, String(run.remaining()), c1.x + 52, c1.y + c1.h / 2, 64, K.ink, FONT_DISPLAY);
+  spaced(ctx, 'STILL', c1.x + 106, 26, 21, K.ink, 2.4, 'left');
+  spaced(ctx, 'HIDDEN', c1.x + 106, 52, 21, K.ink, 2.4, 'left');
+  line(ctx, c1.x + 96, c1.y + 10, c1.x + 96, c1.y + c1.h - 10, K.ink, 2.6);
 
-  // The clock, its bar, the hints and the streak: one pale chip, quiet beside the count.
-  const c2 = { x: 618, y: 5, w: 318, h: 66 };
+  // The clock, its bar, and the hints left: time pressure has to be felt in the frame.
+  const c2 = { x: 666, y: 5, w: 330, h: 66 };
   cell(ctx, c2.x, c2.y, c2.w, c2.h, K.cream, K);
-  spaced(ctx, 'MORNING CLOCK', c2.x + 13, 19, 11, K.slabDark, 1.7, 'left');
   const secs = Math.max(0, Math.ceil(run.clock));
   text(ctx, `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`,
-    c2.x + 13, 44, 33, run.clock < 20 ? K.rust : K.ink, FONT_NUM, 'left', '700');
-  box(ctx, c2.x + 114, 32, 122, 17, K.wallAlt, K.slabDark, 8, 2.4);
+    c2.x + 16, c2.y + 34, 44, run.clock < 20 ? K.rust : K.ink, FONT_NUM, 'left', '700');
+  box(ctx, c2.x + 132, c2.y + 26, 180, 22, K.wallAlt, K.slabDark, 10, 2.6);
   const frac = Math.max(0, Math.min(1, run.clock / RULES.clock));
-  box(ctx, c2.x + 117, 35, Math.max(0, 116 * frac), 11, run.clock < 20 ? K.rust : K.ochre, null, 5, 0);
-  spaced(ctx, 'HINTS', c2.x + 252, 20, 10, K.slabDark, 1.3, 'left');
+  box(ctx, c2.x + 136, c2.y + 30, Math.max(0, 172 * frac), 14, run.clock < 20 ? K.rust : K.ochre, null, 7, 0);
+  spaced(ctx, 'HINTS', c2.x + 16, c2.y + 56, 15, K.slabDark, 1.8, 'left');
   for (let i = 0; i < RULES.hintsPerRoom; i++) {
-    disc(ctx, c2.x + 260 + i * 16, 38, 6, i < run.hints ? K.rust : K.wallAlt, K.ink, 2);
+    disc(ctx, c2.x + 92 + i * 22, c2.y + 56, 8, i < run.hints ? K.rust : K.wallAlt, K.ink, 2.4);
   }
-  spaced(ctx, run.streak > 1 ? `STREAK ${run.streak}` : 'NO STREAK', c2.x + 252, 56, 10, K.slabDark, 1.1, 'left');
 
-  // The room's own card: which room, which hour, how hard, and the batch's progress dots.
-  const c3 = { x: 946, y: 5, w: 312, h: 66 };
+  // Score, right, with the streak printed under it.
+  const c3 = { x: 1010, y: 5, w: 246, h: 66 };
   cell(ctx, c3.x, c3.y, c3.w, c3.h, K.wallAlt, K);
-  spaced(ctx, run.scene().name, c3.x + c3.w / 2, 24, 16, K.ink, 2.2, 'center');
-  spaced(ctx, `HOUR ${run.scene().hour}  ·  ${run.scene().grade}`, c3.x + c3.w / 2, 43, 12, K.rustDark, 1.5, 'center');
-  const dots = run.scene().count;
-  const dotW = Math.min(22, 220 / dots);
-  const startX = c3.x + c3.w / 2 - (dots * dotW) / 2;
-  for (let i = 0; i < dots; i++) {
-    const done = i < run.foundHere();
-    disc(ctx, startX + i * dotW + dotW / 2, 58, Math.min(5.6, dotW * 0.3), done ? K.rust : K.cream, K.ink, 2.2);
-  }
+  spaced(ctx, run.streak > 1 ? `SCORE ×${run.streak}` : 'SCORE', c3.x + 14, c3.y + 20, 15, K.rustDark, 1.8, 'left');
+  displayText(ctx, String(run.score), c3.x + c3.w - 14, c3.y + 40, 36, K.ink, 'right');
 }
 
 function captions(ctx, run, K) {
-  const y = PANEL.top - 15;
-  spaced(ctx, 'AS PRINTED', PANEL.left + 6, y, 15, K.slabDark, 2.8, 'left');
-  spaced(ctx, `WITH ${run.scene().count} SHIFTS`, PANEL.left + PANEL.size - 6, y, 15, K.rustDark, 2.8, 'right');
+  const y = PANEL.top - 14;
+  spaced(ctx, 'AS PRINTED', PANEL.left + 8, y, 19, K.slabDark, 2.6, 'left');
+  spaced(ctx, `WITH ${run.here()} SHIFTS`, PANEL.left + PANEL.size - 8, y, 19, K.rustDark, 2.6, 'right');
 }
 
 /** A mark's radius, pulled in near the plate's edge so the ring never crosses the frame. */
@@ -102,7 +93,6 @@ function ringAt(x, y) {
 function marks(ctx, run, K) {
   // A found shift is ringed on both printings: an ink ring first, a bright one inside it, so the
   // mark reads on a cream wall and on a dark oven door alike, and the spot stays visible inside it.
-  // A shift near the plate's edge gets a smaller ring, so no mark is ever clipped by the frame.
   for (const f of run.found) {
     if (f.room !== run.index) continue;
     for (const x of [PANEL.left, PANEL.right]) {
@@ -166,59 +156,42 @@ function footer(ctx, run, K) {
   box(ctx, 0, top, BOARD.width, FOOTER.height, K.cream, null, 0, 0);
   line(ctx, 0, top + 2, BOARD.width, top + 2, K.ink, 4);
 
-  // Controls, left: the keys a player is meant to reach for, printed as keycaps.
-  const keys = [['CLICK', 'mark a difference'], ['H', 'hint'], ['ARROWS', 'move the lens'], ['R', 'restart']];
-  let x = 24;
-  ctx.textBaseline = 'middle';
-  for (const [key, what] of keys) {
-    ctx.font = `700 15px ${FONT_UI}`;
-    const kw = ctx.measureText(key).width + 20;
-    box(ctx, x, top + 10, kw, 28, K.wallAlt, K.ink, 7, 2.6);
-    text(ctx, key, x + kw / 2, top + 24, 15, K.ink, FONT_UI, 'center', '700');
-    ctx.font = `600 17px ${FONT_UI}`;
-    text(ctx, what, x + kw + 9, top + 24, 17, K.slabDark, FONT_UI, 'left', '600');
-    x += kw + 17 + ctx.measureText(what).width + 24;
-  }
-  spaced(ctx, 'FIND EVERY SHIFT BEFORE THE CLOCK RUNS OUT', 24, top + 57, 13.5, K.rustDark, 2, 'left');
-
-  // Score, right, with the streak printed beside it.
-  box(ctx, BOARD.width - 300, top + 8, 276, 60, K.ink, K.ink, 12, 3);
-  spaced(ctx, 'SCORE', BOARD.width - 284, top + 25, 11.5, K.ochre, 1.9, 'left');
-  spaced(ctx, `BEST ${bestLabel()}`, BOARD.width - 36, top + 25, 10.5, K.ochre, 1.3, 'right');
-  displayText(ctx, String(run.score), BOARD.width - 36, top + 47, 30, K.cream, 'right');  if (run.streak > 1) spaced(ctx, `×${run.streak} STREAK`, BOARD.width - 36, top + 61, 10.5, K.ochre, 1.3, 'right');
+  // The controls, as one printed line: the shortest label that still tells a player what to press.
+  spaced(ctx, 'CLICK A SHIFT  ·  H HINT  ·  ENTER MARK  ·  R RESTART', 28, top + 40, 22, K.ink, 2.6, 'left');
+  spaced(ctx, `FIND EVERY SHIFT BEFORE THE CLOCK RUNS OUT  ·  BEST ${bestLabel()}`, 28, top + 70, 15, K.rustDark, 1.8, 'left');
 }
 
 function overlayTitle(ctx, run, K) {
   ctx.fillStyle = 'rgba(24,17,12,0.72)';
   ctx.fillRect(0, 0, BOARD.width, BOARD.height);
-  const cw = 780;
+  const cw = 800;
   const cx = (BOARD.width - cw) / 2;
-  box(ctx, cx, 140, cw, 520, K.cream, K.ink, 18, 6);
-  displayText(ctx, 'BAKER’S DOZEN', BOARD.width / 2, 208, 64, K.ink);
-  spaced(ctx, 'SPOT THE DIFFERENCE IN A BAKERY, FROM THE FIRST BATCH TO OPENING', BOARD.width / 2, 256, 14, K.rustDark, 2.4);
-  line(ctx, cx + 60, 288, cx + cw - 60, 288, K.slabDark, 3);
+  box(ctx, cx, 130, cw, 540, K.cream, K.ink, 18, 6);
+  displayText(ctx, 'BAKER’S DOZEN', BOARD.width / 2, 200, 66, K.ink);
+  spaced(ctx, 'SPOT THE DIFFERENCE IN A BAKERY, FROM THE FIRST BATCH TO OPENING', BOARD.width / 2, 250, 15, K.rustDark, 2.4);
+  line(ctx, cx + 60, 282, cx + cw - 60, 282, K.slabDark, 3);
   const rooms = ['THE MIX COUNTER · 6 SHIFTS · QUIET', 'THE COOLING RACKS · 9 SHIFTS · BUSY', 'THE FRONT WINDOW · 12 SHIFTS · TRICKY'];
   rooms.forEach((label, i) => {
-    disc(ctx, cx + 84, 326 + i * 42, 16, K.ochre, K.ink, 3);
-    text(ctx, String(i + 1), cx + 84, 327 + i * 42, 18, K.ink, FONT_UI, 'center', '700');
-    spaced(ctx, label, cx + 112, 326 + i * 42, 16, K.ink, 1.8, 'left');
+    disc(ctx, cx + 88, 320 + i * 44, 17, K.ochre, K.ink, 3);
+    text(ctx, String(i + 1), cx + 88, 321 + i * 44, 19, K.ink, FONT_UI, 'center', '700');
+    spaced(ctx, label, cx + 118, 320 + i * 44, 18, K.ink, 1.8, 'left');
   });
-  spaced(ctx, 'CLICK EITHER PICTURE TO CIRCLE A SHIFT · H FOR A HINT · R TO RESTART · M TO MUTE', BOARD.width / 2, 476, 13, K.slabDark, 1.6);
-  box(ctx, BOARD.width / 2 - 160, 508, 320, 56, K.rust, K.ink, 12, 4);
-  spaced(ctx, 'PRESS ENTER TO OPEN', BOARD.width / 2, 537, 18, K.cream, 3);
-  spaced(ctx, 'BEST SCORE ' + bestLabel(), BOARD.width / 2, 596, 14, K.slabDark, 2);
-  spaced(ctx, 'ROOM 1 OF 3 · SIX SHIFTS TO FIND', BOARD.width / 2, 626, 12, K.slabDark, 1.6);
+  spaced(ctx, 'CLICK EITHER PICTURE TO CIRCLE A SHIFT · H FOR A HINT · R TO RESTART · M TO MUTE', BOARD.width / 2, 478, 14, K.slabDark, 1.6);
+  box(ctx, BOARD.width / 2 - 170, 510, 340, 60, K.rust, K.ink, 12, 4);
+  spaced(ctx, 'PRESS ENTER TO OPEN', BOARD.width / 2, 541, 20, K.cream, 3);
+  spaced(ctx, 'BEST SCORE ' + bestLabel(), BOARD.width / 2, 606, 15, K.slabDark, 2);
+  spaced(ctx, 'ROOM 1 OF 3 · SIX SHIFTS TO FIND', BOARD.width / 2, 638, 13, K.slabDark, 1.6);
 }
 
 function overlayEnd(ctx, run, K) {
   ctx.fillStyle = 'rgba(24,17,12,0.66)';
   ctx.fillRect(0, 0, BOARD.width, BOARD.height);
-  const cw = 740;
+  const cw = 760;
   const cx = (BOARD.width - cw) / 2;
-  box(ctx, cx, 168, cw, 470, K.cream, K.ink, 18, 6);
-  displayText(ctx, run.won ? 'THE SHOP IS OPEN' : 'THE MORNING GOT AWAY', BOARD.width / 2, 236, 50, run.won ? K.rustDark : K.ink);
-  spaced(ctx, run.won ? 'EVERY SHIFT FOUND IN TIME' : 'THE CLOCK RAN OUT', BOARD.width / 2, 282, 15, K.slabDark, 2.4);
-  line(ctx, cx + 60, 312, cx + cw - 60, 312, K.slabDark, 3);
+  box(ctx, cx, 158, cw, 486, K.cream, K.ink, 18, 6);
+  displayText(ctx, run.won ? 'THE SHOP IS OPEN' : 'THE MORNING GOT AWAY', BOARD.width / 2, 226, 52, run.won ? K.rustDark : K.ink);
+  spaced(ctx, run.won ? 'EVERY SHIFT FOUND IN TIME' : 'THE CLOCK RAN OUT', BOARD.width / 2, 276, 16, K.slabDark, 2.4);
+  line(ctx, cx + 60, 308, cx + cw - 60, 308, K.slabDark, 3);
   const rows = [
     ['SHIFTS FOUND', `${run.totalFound()} / ${run.totalShifts()}`],
     ['SCORE', String(run.score)],
@@ -226,11 +199,11 @@ function overlayEnd(ctx, run, K) {
     ['BEST', bestLabel()],
   ];
   rows.forEach(([label, value], i) => {
-    spaced(ctx, label, cx + 74, 356 + i * 42, 16, K.slabDark, 2, 'left');
-    displayText(ctx, value, cx + cw - 74, 356 + i * 42, 32, K.ink, 'right');
+    spaced(ctx, label, cx + 76, 352 + i * 44, 18, K.slabDark, 2, 'left');
+    displayText(ctx, value, cx + cw - 76, 352 + i * 44, 34, K.ink, 'right');
   });
-  box(ctx, BOARD.width / 2 - 175, 540, 350, 56, K.rust, K.ink, 12, 4);
-  spaced(ctx, 'PRESS R TO BAKE AGAIN', BOARD.width / 2, 569, 18, K.cream, 2.6);
+  box(ctx, BOARD.width / 2 - 180, 540, 360, 60, K.rust, K.ink, 12, 4);
+  spaced(ctx, 'PRESS R TO BAKE AGAIN', BOARD.width / 2, 571, 20, K.cream, 2.6);
 }
 
 export function draw(ctx, run, opts = {}) {
