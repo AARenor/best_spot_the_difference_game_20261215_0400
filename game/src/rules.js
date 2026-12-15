@@ -1,151 +1,153 @@
+// The rules: one loft of three rooms, a clock that starts at two minutes and gains time for each room
+// cleared, two hints a room, and the bookkeeping of which shift on which printing has been rung.
+// Everything here is plain data, so the renderer only ever reads state and never writes it.
 import {
-  BURST_SECONDS, CHIP_SECONDS, CLEAR_POINTS, CLOCK_SECONDS, FIND_POINTS, HINT_RING_SECONDS,
-  HINT_SECONDS, HINTS_PER_ROOM, HIT_REACH, MISS_SECONDS, PLATE_SIZE, PLATE_X, PLATE_Y,
-  ROOM_BONUS_SECONDS, STREAK_STEP_POINTS, STREAK_WINDOW,
+  CLOCK_SECONDS, HINT_COST_SECONDS, HINTS_PER_ROOM, MISS_COST_SECONDS, ROOM_BONUS_SECONDS,
 } from './config.js';
-import { dealRoom, ROOMS } from './rooms/index.js';
+import { buildLoft } from './puzzle.js';
 
-export function platePoint(x, y) {
-  const localY = y - PLATE_Y;
-  if (localY < 0 || localY >= PLATE_SIZE) return null;
-  for (let panel = 0; panel < PLATE_X.length; panel++) {
-    const localX = x - PLATE_X[panel];
-    if (localX >= 0 && localX < PLATE_SIZE) return { x: localX, y: localY, panel };
-  }
-  return null;
+export const SCREEN = { TITLE: 'title', PLAY: 'play', ROOM_CLEAR: 'room-clear', WON: 'won', FAILED: 'failed' };
+
+/** Start a run: the three puzzles of this seed, the clock, and an empty ring on every spot. */
+export function createRun(seedRandom) {
+  const rooms = buildLoft(seedRandom);
+  return {
+    rooms,
+    room: 0,
+    screen: SCREEN.TITLE,
+    seconds: CLOCK_SECONDS,
+    found: rooms.map(() => []),
+    hints: HINTS_PER_ROOM,
+    hintSpot: null,
+    hintLeft: 0,
+    burst: null,
+    marks: 0,
+    misses: 0,
+    usedHints: 0,
+    cleared: 0,
+  };
 }
 
-export function createRun(seed = 1) {
-  let currentFound;
-  let total;
-  let streakLife;
-  const run = {
-    seed, rooms: deal(seed), restart, tap, useHint, tick,
-    room: () => run.rooms[run.index],
-    scene: () => run.status,
-    key: () => run.room().id,
-    here: () => run.room().shifts,
-    foundHere: () => currentFound,
-    remaining: () => run.here().length - currentFound.length,
-    totalRemaining: () => total - run.found.length,
-    totalFound: () => run.found.length,
-    totalShifts: () => total,
-    openTitle: () => { run.status = 'title'; },
-  };
-  restart();
-  run.status = 'title';
+/** How many changes are still unmarked in the room being played. */
+export function remaining(run) {
+  const room = run.rooms[run.room];
+  return room.spots.length - run.found[run.room].length;
+}
+
+/** How many of the room's changes are already marked. */
+export function foundIn(run, index = run.room) {
+  return run.found[index].length;
+}
+
+/** Begin play: the title card gives way to the first room. */
+export function begin(run) {
+  run.screen = SCREEN.PLAY;
+  run.clock = CLOCK_SECONDS;
   return run;
+}
 
-  function deal(value) {
-    return ROOMS.map((room, index) => dealRoom(room, value, index));
+/**
+ * A click or a keyed mark at a point of plate space: the nearest unmarked change inside the ring's
+ * reach is rung on both printings; otherwise the clock pays for the miss.
+ */
+export function mark(run, x, y) {
+  if (run.screen !== SCREEN.PLAY) return { hit: false, reason: 'not-playing' };
+  const room = run.rooms[run.room];
+  const held = run.found[run.room];
+  let best = -1;
+  let bestDistance = Infinity;
+  for (let index = 0; index < room.spots.length; index += 1) {
+    if (held.includes(index)) continue;
+    const spot = room.spots[index];
+    const dx = x - spot.cx;
+    const dy = y - spot.cy;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    const reach = Math.max(30, spot.reach);
+    if (distance <= reach && distance < bestDistance) {
+      best = index;
+      bestDistance = distance;
+    }
   }
-
-  function restart(nextSeed = run.seed) {
-    if (nextSeed !== run.seed) {
-      run.rooms = deal(nextSeed);
-      run.seed = nextSeed;
-    }
-    total = run.rooms.reduce((sum, room) => sum + room.shifts.length, 0);
-    currentFound = [];
-    streakLife = 0;
-    Object.assign(run, {
-      status: 'play', index: 0, found: [], clock: CLOCK_SECONDS, hints: HINTS_PER_ROOM,
-      hintRing: null, score: 0, streak: 0, misses: 0, burst: null, chips: [],
-      shake: 0, flash: 0, missPoint: null,
-    });
+  if (best === -1) {
+    run.misses += 1;
+    run.seconds = Math.max(0, run.seconds - MISS_COST_SECONDS);
+    if (run.seconds === 0) run.screen = SCREEN.FAILED;
+    return { hit: false, reason: 'miss' };
   }
-
-  function spend(seconds) {
-    run.clock = Math.max(0, run.clock - seconds);
-    if (run.clock === 0) run.status = 'lost';
+  held.push(best);
+  run.marks += 1;
+  run.burst = { room: run.room, index: best, left: 0.55, x: room.spots[best].cx, y: room.spots[best].cy };
+  if (run.hintSpot === best) run.hintSpot = null;
+  if (held.length === room.spots.length) {
+    run.cleared += 1;
+    if (run.room === run.rooms.length - 1) {
+      run.screen = SCREEN.WON;
+    } else {
+      run.screen = SCREEN.ROOM_CLEAR;
+      run.seconds += ROOM_BONUS_SECONDS;
+    }
   }
+  return { hit: true, index: best, spot: room.spots[best], cleared: run.screen !== SCREEN.PLAY };
+}
 
-  // With a panel, the coordinates are plate-local; without one they are board coordinates.
-  function tap(x, y, panel) {
-    if (run.status !== 'play') return null;
-    if (panel === undefined) {
-      const point = platePoint(x, y);
-      if (!point) return null;
-      ({ x, y, panel } = point);
-    } else if (panel === 'left' || panel === 'right') {
-      panel = panel === 'left' ? 0 : 1;
-    }
-    if ((panel !== 0 && panel !== 1) || !(x >= 0 && x < PLATE_SIZE && y >= 0 && y < PLATE_SIZE)) return null;
-
-    let nearest = null;
-    let distance = HIT_REACH ** 2;
-    for (const shift of run.here()) {
-      if (currentFound.includes(shift)) continue;
-      const d = (shift.x - x) ** 2 + (shift.y - y) ** 2;
-      if (d > distance || (nearest && d === distance)) continue;
-      nearest = shift;
-      distance = d;
-    }
-    if (!nearest) {
-      run.misses++;
-      run.streak = streakLife = 0;
-      run.shake = 0.26;
-      run.flash = 0.34;
-      run.missPoint = { x, y, panel };
-      spend(MISS_SECONDS);
-      return 'miss';
-    }
-
-    currentFound.push(nearest);
-    run.found.push(nearest);
-    if (run.hintRing?.shift === nearest) run.hintRing = null;
-    run.streak++;
-    streakLife = STREAK_WINDOW;
-    const points = FIND_POINTS + (run.streak - 1) * STREAK_STEP_POINTS;
-    run.score += points;
-    run.burst = { shift: nearest, roomIndex: run.index, life: BURST_SECONDS };
-    const chip = { shift: nearest, panel, roomIndex: run.index, points, life: CHIP_SECONDS, clear: false };
-    run.chips.push(chip);
-    if (run.remaining()) return 'find';
-
-    run.score += CLEAR_POINTS;
-    run.clock += ROOM_BONUS_SECONDS;
-    chip.clear = true;
-    if (run.index === run.rooms.length - 1) {
-      run.status = 'won';
-      return 'win';
-    }
-    run.index++;
-    currentFound = [];
+/** Leave the cleared room for the next one, with fresh hints. */
+export function nextRoom(run) {
+  if (run.room < run.rooms.length - 1) {
+    run.room += 1;
     run.hints = HINTS_PER_ROOM;
-    run.hintRing = null;
-    run.shake = run.flash = 0;
-    run.missPoint = null;
-    return 'clear';
+    run.hintSpot = null;
+    run.screen = SCREEN.PLAY;
   }
+  return run;
+}
 
-  function useHint() {
-    if (run.status !== 'play' || !run.hints) return null;
-    const shifts = run.here();
-    const start = run.hintRing ? shifts.indexOf(run.hintRing.shift) + 1 : 0;
-    for (let i = 0; i < shifts.length; i++) {
-      const shift = shifts[(start + i) % shifts.length];
-      if (currentFound.includes(shift)) continue;
-      run.hints--;
-      spend(HINT_SECONDS);
-      if (run.status === 'lost') return null;
-      run.hintRing = { shift, life: HINT_RING_SECONDS };
-      return shift;
-    }
-    return null;
-  }
-
-  function tick(dt) {
-    if (run.status !== 'play' || !(dt > 0)) return;
-    spend(dt);
-    if (streakLife > 0 && (streakLife -= dt) <= 0) run.streak = 0;
-    if (run.hintRing && (run.hintRing.life -= dt) <= 0) run.hintRing = null;
-    if (run.burst && (run.burst.life -= dt) <= 0) run.burst = null;
-    run.shake = Math.max(0, run.shake - dt);
-    run.flash = Math.max(0, run.flash - dt);
-    if (!run.flash) run.missPoint = null;
-    for (let i = run.chips.length - 1; i >= 0; i--) {
-      if ((run.chips[i].life -= dt) <= 0) run.chips.splice(i, 1);
+/** Ask for a hint: the next unmarked change is pulsed on both plates, for a few seconds of the clock. */
+export function hint(run) {
+  if (run.screen !== SCREEN.PLAY || run.hints === 0) return { shown: false };
+  const room = run.rooms[run.room];
+  const held = run.found[run.room];
+  let next = -1;
+  for (let index = 0; index < room.spots.length; index += 1) {
+    if (!held.includes(index)) {
+      next = index;
+      break;
     }
   }
+  if (next === -1) return { shown: false };
+  run.hints -= 1;
+  run.usedHints += 1;
+  run.hintSpot = next;
+  run.hintLeft = 4.5;
+  run.seconds = Math.max(0, run.seconds - HINT_COST_SECONDS);
+  if (run.seconds === 0) run.screen = SCREEN.FAILED;
+  return { shown: true, index: next, spot: room.spots[next] };
+}
+
+/** Advance the clock and the short-lived effects. Returns the events that happened meanwhile. */
+export function tick(run, dt) {
+  const events = {};
+  if (run.screen === SCREEN.PLAY) {
+    run.seconds = Math.max(0, run.seconds - dt);
+    if (run.seconds === 0) {
+      run.screen = SCREEN.FAILED;
+      events.failed = true;
+    }
+  }
+  if (run.hintLeft > 0) {
+    run.hintLeft -= dt;
+    if (run.hintLeft <= 0) {
+      run.hintLeft = 0;
+      run.hintSpot = null;
+    }
+  }
+  if (run.burst) {
+    run.burst.left -= dt;
+    if (run.burst.left <= 0) run.burst = null;
+  }
+  return events;
+}
+
+/** The score shown at the end: a find is worth ten, a hint costs four, a miss one. */
+export function score(run) {
+  return Math.max(0, run.marks * 10 - run.usedHints * 4 - run.misses);
 }
