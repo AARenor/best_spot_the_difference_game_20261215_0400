@@ -1,9 +1,21 @@
-// Field one, dawn: a launch field with one red balloon already up, a marquee, bunting and a flock
-// coming over the hill. Its five changes are the gentlest in the run, each in open colour.
-import { byId } from '../plan.js';
+// Field 1 — the launch field at first light: a low sun with rays, one big
+// red-and-gold balloon up with two smaller ones, a striped marquee, bunting
+// across the top, a fence, three people and a flock of birds.
 
-export const title = 'Dawn Launch';
-export const kicker = 'FIELD 1 · FIVE CHANGES';
+export const title = 'Dawn Launch'
+export const kicker = 'FIELD 1 · FIVE CHANGES'
+
+function swap(plan, id, next) {
+  const at = plan.findIndex((item) => item.id === id)
+  if (at < 0) throw new Error('dawn plan has no item ' + id)
+  plan[at] = { ...plan[at], ...next }
+}
+
+function drop(plan, id) {
+  const at = plan.findIndex((item) => item.id === id)
+  if (at < 0) throw new Error('dawn plan has no item ' + id)
+  plan.splice(at, 1)
+}
 
 export function build() {
   const plan = [
@@ -13,139 +25,271 @@ export function build() {
       x: 0,
       y: 0,
       w: 538,
-      h: 360,
+      h: 520,
       stops: [
-        { at: 0, colour: '#2f4c9e' },
-        { at: 0.42, colour: '#8a7bd8' },
-        { at: 0.72, colour: '#f08a5d' },
-        { at: 1, colour: '#ffd08a' },
+        { at: 0, colour: '#243a63' },
+        { at: 0.44, colour: '#6b4a7a' },
+        { at: 0.76, colour: '#c96a63' },
+        { at: 1, colour: '#ffc07a' },
       ],
     },
-    { id: 'sun', kind: 'sun', x: 412, y: 148, r: 44, colour: '#ffe066', rays: 12, rayColour: '#ffd23f' },
-    { id: 'cloud-1', kind: 'cloud', x: 96, y: 92, w: 132, h: 26, colour: '#ffe9d6', alpha: 0.92 },
-    { id: 'cloud-2', kind: 'cloud', x: 306, y: 62, w: 108, h: 20, colour: '#ffdfd0', alpha: 0.8 },
-    { id: 'cloud-3', kind: 'cloud', x: 466, y: 74, w: 86, h: 16, colour: '#ffd8c8', alpha: 0.7 },
-    { id: 'hill-far', kind: 'band', x: -20, y: 300, w: 580, h: 70, rise: 46, colour: '#2f7f66' },
-    { id: 'hill-near', kind: 'band', x: -20, y: 330, w: 580, h: 60, rise: 26, colour: '#3d9a6d' },
     {
-      id: 'field',
+      id: 'ridge',
+      kind: 'band',
+      x: -60,
+      y: 312,
+      w: 660,
+      h: 140,
+      rise: 30,
+      colour: '#5b4a63',
+    },
+    {
+      id: 'hill-left',
+      kind: 'hill',
+      x: -70,
+      y: 326,
+      w: 290,
+      h: 150,
+      colour: '#4a3f56',
+    },
+    {
+      id: 'hill-right',
+      kind: 'hill',
+      x: 296,
+      y: 320,
+      w: 290,
+      h: 160,
+      colour: '#4a3f56',
+    },
+    {
+      id: 'sun',
+      kind: 'sun',
+      x: 392,
+      y: 272,
+      r: 32,
+      colour: '#ffd68a',
+      rays: 12,
+      rayColour: '#ffc06a',
+    },
+    {
+      id: 'cloud-c',
+      kind: 'cloud',
+      x: 140,
+      y: 88,
+      w: 116,
+      h: 32,
+      colour: '#f6d9c8',
+      alpha: 0.9,
+    },
+    {
+      id: 'cloud-b',
+      kind: 'cloud',
+      x: 302,
+      y: 100,
+      w: 172,
+      h: 42,
+      colour: '#f6d9c8',
+      alpha: 0.9,
+    },
+    {
+      id: 'cloud-a',
+      kind: 'cloud',
+      x: 30,
+      y: 158,
+      w: 160,
+      h: 40,
+      colour: '#ffd9c0',
+      alpha: 0.85,
+    },
+    { id: 'bird-1', kind: 'bird', x: 318, y: 178, size: 12, colour: '#2a2030' },
+    { id: 'bird-2', kind: 'bird', x: 342, y: 166, size: 10, colour: '#2a2030' },
+    { id: 'bird-3', kind: 'bird', x: 366, y: 184, size: 11, colour: '#2a2030' },
+    { id: 'bird-4', kind: 'bird', x: 390, y: 170, size: 9, colour: '#2a2030' },
+    { id: 'bird-5', kind: 'bird', x: 414, y: 188, size: 12, colour: '#2a2030' },
+
+    {
+      id: 'ground',
       kind: 'field',
       x: 0,
-      y: 336,
+      y: 352,
       w: 538,
-      h: 184,
-      colour: '#54b473',
-      stripe: '#3f9c5d',
-      stripes: 5,
+      h: 168,
+      colour: '#4a7a52',
+      stripe: '#5d8f5f',
+      stripes: 6,
     },
-    { id: 'path', kind: 'path', x: 30, y: 470, w: 300, h: 62, colour: '#e6cc96' },
-    { id: 'pole-1', kind: 'pole', x: 500, y: 300, h: 84, colour: '#8a6b46', width: 6 },
-    { id: 'flag-1', kind: 'flag', x: 500, y: 300, w: 44, h: 26, colour: '#ff7a3d' },
     {
-      id: 'tent',
+      id: 'track',
+      kind: 'path',
+      x: 116,
+      y: 402,
+      w: 286,
+      h: 118,
+      colour: '#c39a68',
+    },
+    {
+      id: 'fence',
+      kind: 'fence',
+      x: 18,
+      y: 392,
+      w: 502,
+      h: 36,
+      posts: 9,
+      colour: '#8a5a34',
+    },
+
+    { id: 'shadow-tent', kind: 'shadow', x: 226, y: 456, rx: 78, ry: 11, alpha: 0.18 },
+
+    { id: 'tree-left', kind: 'tree', x: 44, y: 412, h: 90, canopy: '#2f5a3a', trunk: '#6b4a2f' },
+    { id: 'tree-right', kind: 'tree', x: 462, y: 414, h: 64, canopy: '#2f5a3a', trunk: '#6b4a2f' },
+
+    {
+      id: 'marquee',
       kind: 'tent',
-      x: 132,
-      y: 412,
-      w: 176,
-      h: 108,
-      skin: ['#f4efe2', '#d8452f'],
-      door: '#8a4b2a',
-      pennant: { dir: 1, colour: '#ffd23f' },
+      x: 150,
+      y: 452,
+      w: 150,
+      h: 96,
+      skin: ['#d9584a', '#f7ead3'],
+      door: '#40283a',
+      pennant: { dir: 1, colour: '#ffc93c' },
     },
-    { id: 'shadow-tent', kind: 'shadow', x: 132, y: 416, rx: 96, ry: 12, alpha: 0.16 },
+
     {
-      id: 'balloon-red',
+      id: 'balloon-main',
       kind: 'balloon',
-      x: 392,
-      y: 158,
+      x: 250,
+      y: 190,
       r: 56,
       tilt: -0.06,
-      skin: ['#e2453c', '#f6d365', '#e2453c', '#f6d365'],
+      skin: ['#d9483c', '#ffc93c', '#f7ead3'],
       basket: '#8a5a34',
       gores: 4,
+      glow: null,
     },
     {
-      id: 'balloon-teal',
+      id: 'balloon-left',
       kind: 'balloon',
-      x: 300,
-      y: 244,
-      r: 38,
-      tilt: 0.1,
-      skin: ['#2fb0a6', '#f4f1e8', '#2fb0a6', '#f4f1e8'],
-      basket: '#a9743f',
-      gores: 4,
-    },
-    {
-      id: 'balloon-plum',
-      kind: 'balloon',
-      x: 476,
-      y: 268,
-      r: 30,
-      tilt: -0.14,
-      skin: ['#8a5cf0', '#ffd166', '#8a5cf0', '#ffd166'],
+      x: 98,
+      y: 236,
+      r: 26,
+      tilt: 0.05,
+      skin: ['#2f6fa8', '#ffc93c', '#f7ead3'],
       basket: '#8a5a34',
       gores: 4,
+      glow: null,
     },
-    { id: 'shadow-red', kind: 'shadow', x: 392, y: 372, rx: 46, ry: 9, alpha: 0.14 },
-    { id: 'fence', kind: 'fence', x: 18, y: 432, w: 504, h: 42, posts: 9, colour: '#d9c08a' },
     {
-      id: 'bunting-line',
+      id: 'balloon-right',
+      kind: 'balloon',
+      x: 486,
+      y: 170,
+      r: 22,
+      tilt: -0.04,
+      skin: ['#f2b13c', '#d9483c'],
+      basket: '#8a5a34',
+      gores: 4,
+      glow: null,
+    },
+
+    { id: 'pole', kind: 'pole', x: 508, y: 336, h: 128, colour: '#8a5a34', width: 5 },
+    { id: 'pole-flag', kind: 'flag', x: 512, y: 340, w: 22, h: 18, colour: '#ff5a3c' },
+
+    {
+      id: 'bunting',
       kind: 'bunting',
-      x1: -6,
-      y1: 58,
-      x2: 544,
-      y2: 84,
-      sag: 20,
-      flags: 12,
-      colours: ['#ffd23f', '#2fb0a6', '#f4efe2', '#e2453c'],
+      x1: 16,
+      y1: 20,
+      x2: 522,
+      y2: 28,
+      sag: 16,
+      flags: 14,
+      colours: ['#ff5a3c', '#ffc93c', '#2fb07a', '#fdf6e6'],
       skip: -1,
     },
-    { id: 'person-1', kind: 'person', x: 88, y: 476, h: 52, coat: '#3f5fb8', hat: '#ffd23f' },
-    { id: 'person-2', kind: 'person', x: 150, y: 486, h: 58, coat: '#e2453c', hat: null },
-    { id: 'person-3', kind: 'person', x: 214, y: 478, h: 50, coat: '#2fb0a6', hat: '#2a3a6b' },
-    { id: 'bird-1', kind: 'bird', x: 118, y: 172, size: 15 },
-    { id: 'bird-2', kind: 'bird', x: 150, y: 152, size: 13 },
-    { id: 'bird-3', kind: 'bird', x: 186, y: 178, size: 14 },
-    { id: 'tuft-1', kind: 'tuft', x: 44, y: 512, colour: '#2f7f4f', blades: [{ x: -4, h: 14 }, { x: 0, h: 18 }, { x: 5, h: 12 }] },
-    { id: 'grain', kind: 'grain', x: 0, y: 0, w: 538, h: 520, count: 420, colour: '#ffffff', alpha: 0.05 },
-  ];
+
+    { id: 'person-a', kind: 'person', x: 330, y: 472, h: 52, coat: '#2f5d8a', hat: '#f2b13c' },
+    { id: 'person-b', kind: 'person', x: 364, y: 476, h: 46, coat: '#d9584a', hat: null },
+    { id: 'person-c', kind: 'person', x: 470, y: 464, h: 40, coat: '#2fb07a', hat: '#f7ead3' },
+
+    {
+      id: 'tuft-a',
+      kind: 'tuft',
+      x: 60,
+      y: 498,
+      colour: '#3a6b45',
+      width: 3,
+      blades: [{ x: 0, h: 10 }, { x: 1, h: 14 }, { x: 2, h: 8 }, { x: 3, h: 12 }, { x: 4, h: 9 }],
+    },
+    {
+      id: 'tuft-b',
+      kind: 'tuft',
+      x: 388,
+      y: 504,
+      colour: '#3a6b45',
+      width: 3,
+      blades: [{ x: 0, h: 8 }, { x: 1, h: 13 }, { x: 2, h: 11 }, { x: 3, h: 7 }],
+    },
+    {
+      id: 'tuft-c',
+      kind: 'tuft',
+      x: 498,
+      y: 492,
+      colour: '#3a6b45',
+      width: 3,
+      blades: [{ x: 0, h: 12 }, { x: 1, h: 9 }, { x: 2, h: 14 }, { x: 3, h: 10 }],
+    },
+
+    {
+      id: 'grain',
+      kind: 'grain',
+      x: 0,
+      y: 0,
+      w: 538,
+      h: 520,
+      count: 900,
+      colour: '#151b28',
+      alpha: 0.05,
+    },
+  ]
+
   const changes = [
     {
-      id: 'sun-size',
-      label: 'The sun is smaller',
-      patch: (p) => {
-        byId(p, 'sun').r = 36;
-      },
-    },
-    {
-      id: 'balloon-gore',
+      id: 'dawn-gore',
       label: 'A gore turned teal',
-      patch: (p) => {
-        byId(p, 'balloon-red').skin = ['#e2453c', '#2fb0a6', '#e2453c', '#f6d365'];
+      patch(target) {
+        swap(target, 'balloon-main', { skin: ['#d9483c', '#2fb07a', '#f7ead3'] })
       },
     },
     {
-      id: 'pennant',
-      label: 'Pennant reversed',
-      patch: (p) => {
-        byId(p, 'tent').pennant = { dir: -1, colour: '#ffd23f' };
+      id: 'dawn-sun',
+      label: 'The sun turned coral',
+      patch(target) {
+        swap(target, 'sun', { colour: '#ff8a5c', rayColour: '#ff6a4a' })
       },
     },
     {
-      id: 'bunting-gap',
-      label: 'Two flags are missing',
-      patch: (p) => {
-        byId(p, 'bunting-line').skip = [6, 7];
+      id: 'dawn-cloud',
+      label: 'A cloud drifted off',
+      patch(target) {
+        drop(target, 'cloud-b')
       },
     },
     {
-      id: 'bird-gone',
-      label: 'A bird has flown',
-      patch: (p) => {
-        const at = p.findIndex((item) => item.id === 'bird-3');
-        p.splice(at, 1);
+      id: 'dawn-balloon',
+      label: 'The right balloon swelled',
+      patch(target) {
+        swap(target, 'balloon-right', { r: 32 })
       },
     },
-  ];
-  return { plan, changes };
+    {
+      id: 'dawn-fence',
+      label: 'The fence went missing',
+      patch(target) {
+        drop(target, 'fence')
+      },
+    },
+  ]
+
+  return { plan, changes }
 }

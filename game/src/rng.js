@@ -1,29 +1,41 @@
-// Seeded numbers: one seed per run, so a field's clouds and birds sit in the same places every time
-// it is opened with the same ?seed= in the address, and a new seed lays the same field out a little
-// differently without moving a single change.
+// Seeded numbers: one generator, and the per-seed nudge for the loose props.
+
+// A mulberry32-style generator returning numbers in [0,1).
 export function makeRng(seed) {
-  let s = (seed >>> 0) || 1;
-  return function next() {
-    s += 0x6d2b79f5;
-    let t = s;
+  let a = (seed >>> 0) || 1;
+  return function rng() {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
 
-const LOOSE = new Set(['cloud', 'bird']);
+function hashSeed(seed) {
+  const s = String(seed);
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
 
-/** Nudges the loose things in a plan — clouds and birds — by the seed, leaving every prop alone. */
+// A NEW plan where each 'cloud' and 'bird' is nudged by up to +/-7 px in x and
+// +/-4 px in y, chosen by the seed. Everything else is passed through as-is.
 export function seedJitter(plan, seed) {
-  const next = makeRng(seed * 7919 + 13);
-  return plan.map((item) => {
-    if (!LOOSE.has(item.kind)) return item;
-    const spread = item.kind === 'cloud' ? 14 : 20;
-    return {
-      ...item,
-      x: item.x + Math.round((next() - 0.5) * spread),
-      y: item.y + Math.round((next() - 0.5) * spread * 0.6),
-    };
-  });
+  const rng = makeRng(hashSeed(seed));
+  const out = new Array(plan.length);
+  for (let i = 0; i < plan.length; i++) {
+    const item = plan[i];
+    if (item && (item.kind === 'cloud' || item.kind === 'bird')) {
+      const dx = Math.round((rng() * 2 - 1) * 7);
+      const dy = Math.round((rng() * 2 - 1) * 4);
+      out[i] = Object.assign({}, item, { x: item.x + dx, y: item.y + dy });
+    } else {
+      out[i] = item;
+    }
+  }
+  return out;
 }

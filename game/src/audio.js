@@ -1,85 +1,142 @@
-// The few sounds the run needs, made with the browser's own oscillator at the moment of the event:
-// a settle for a find, a click for a miss, a swell for a cleared field and a low note for a run lost.
-let ctx = null;
+// The game's voice: short oscillator tones, built on one lazily created
+// AudioContext. Every browser quirk — a missing constructor, a context that
+// never resumes, an exhausted node budget — is swallowed into silence.
+
+const LEVEL = 0.5;
+
+let context = null;
+let master = null;
 let muted = false;
 
 function audio() {
   if (muted) return null;
-  if (ctx === null) {
-    const Ctor = globalThis.AudioContext || globalThis.webkitAudioContext;
+  if (context) return context;
+  try {
+    const Ctor =
+      typeof AudioContext === 'function'
+        ? AudioContext
+        : typeof globalThis !== 'undefined' && typeof globalThis.webkitAudioContext === 'function'
+          ? globalThis.webkitAudioContext
+          : null;
     if (!Ctor) return null;
-    ctx = new Ctor();
+    const made = new Ctor();
+    const gain = made.createGain();
+    gain.gain.value = LEVEL;
+    gain.connect(made.destination);
+    if (made.state === 'suspended' && typeof made.resume === 'function') {
+      const resuming = made.resume();
+      if (resuming && typeof resuming.catch === 'function') resuming.catch(() => {});
+    }
+    context = made;
+    master = gain;
+    return context;
+  } catch (error) {
+    context = null;
+    master = null;
+    return null;
   }
-  if (ctx.state === 'suspended') ctx.resume();
-  return ctx;
 }
 
 export function mute(on) {
-  muted = on;
-}
-
-/** Flips the sound and reports the state it is in now. */
-export function toggle() {
-  muted = !muted;
+  muted = Boolean(on);
+  if (master) {
+    try {
+      master.gain.value = muted ? 0 : LEVEL;
+    } catch (error) {
+      // nothing to do
+    }
+  }
   return muted;
 }
 
-/** Whether sound is off, for the frame's own label. */
+export function toggle() {
+  return mute(!muted);
+}
+
 export function isMuted() {
   return muted;
 }
 
-function tone(frequency, { at = 0, length = 0.16, type = 'triangle', gain = 0.13, slide = 0 } = {}) {
+// One shaped blip. `at` is an offset from now, in seconds.
+function blip({ freq = 440, to = 0, at = 0, span = 0.16, type = 'sine', gain = 0.24 }) {
   const ac = audio();
-  if (ac === null) return;
-  const t0 = ac.currentTime + at;
-  const osc = ac.createOscillator();
-  const amp = ac.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(frequency, t0);
-  if (slide !== 0) osc.frequency.exponentialRampToValueAtTime(Math.max(40, frequency + slide), t0 + length);
-  amp.gain.setValueAtTime(0.0001, t0);
-  amp.gain.exponentialRampToValueAtTime(gain, t0 + 0.012);
-  amp.gain.exponentialRampToValueAtTime(0.0001, t0 + length);
-  osc.connect(amp).connect(ac.destination);
-  osc.start(t0);
-  osc.stop(t0 + length + 0.02);
+  if (!ac || !master) return;
+  try {
+    const when = ac.currentTime + at;
+    const osc = ac.createOscillator();
+    const amp = ac.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, when);
+    if (to > 0 && to !== freq) osc.frequency.exponentialRampToValueAtTime(to, when + span);
+    amp.gain.setValueAtTime(0.0001, when);
+    amp.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), when + Math.min(0.03, span * 0.3));
+    amp.gain.exponentialRampToValueAtTime(0.0001, when + span);
+    osc.connect(amp);
+    amp.connect(master);
+    osc.start(when);
+    osc.stop(when + span + 0.02);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        amp.disconnect();
+      } catch (error) {
+        // already gone
+      }
+    };
+  } catch (error) {
+    // silence
+  }
 }
 
-/** Two notes rising: the find. */
+// Pitch climbs with the number found, so a streak sounds like a streak.
 export function playFind(number = 1) {
-  const base = 520 + Math.min(number, 9) * 26;
-  tone(base, { length: 0.1, gain: 0.1 });
-  tone(base * 1.5, { at: 0.06, length: 0.16, gain: 0.09 });
+  const step = Math.max(0, Math.min(9, Number(number) - 1 || 0));
+  const root = 523.25 * Math.pow(2, step / 12);
+  blip({ freq: root, to: root * 1.5, span: 0.18, type: 'triangle', gain: 0.26 });
+  blip({ freq: root * 2, to: root * 2, at: 0.09, span: 0.14, type: 'sine', gain: 0.12 });
 }
 
-/** A dull knock: the miss. */
 export function playMiss() {
-  tone(150, { length: 0.13, type: 'sine', gain: 0.14, slide: -50 });
+  blip({ freq: 220, to: 96, span: 0.24, type: 'square', gain: 0.16 });
 }
 
-/** A hint: a short high ping. */
 export function playHint() {
-  tone(880, { length: 0.09, gain: 0.07, type: 'sine' });
-  tone(1180, { at: 0.07, length: 0.1, gain: 0.05, type: 'sine' });
+  blip({ freq: 880, to: 880, span: 0.1, type: 'sine', gain: 0.16 });
+  blip({ freq: 1174, to: 1174, at: 0.11, span: 0.14, type: 'sine', gain: 0.14 });
 }
 
-/** A field cleared: four notes up. */
 export function playFieldEnd() {
-  [523, 659, 784, 1046].forEach((f, i) => tone(f, { at: i * 0.09, length: 0.2, gain: 0.1 }));
+  const notes = [523.25, 659.25, 783.99, 1046.5];
+  for (let i = 0; i < notes.length; i++) {
+    blip({ freq: notes[i], to: notes[i], at: i * 0.08, span: 0.16, type: 'triangle', gain: 0.2 });
+  }
 }
 
-/** The run won: the same arpeggio an octave up, twice as long. */
 export function playWin() {
-  [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, { at: i * 0.11, length: 0.42, gain: 0.1 }));
+  const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98];
+  for (let i = 0; i < notes.length; i++) {
+    blip({ freq: notes[i], to: notes[i], at: i * 0.11, span: 0.26, type: 'triangle', gain: 0.22 });
+  }
+  blip({ freq: 261.63, to: 523.25, at: 0.66, span: 0.5, type: 'sine', gain: 0.18 });
 }
 
-/** The clock ran out: a low fall. */
 export function playLost() {
-  [392, 330, 262, 196].forEach((f, i) => tone(f, { at: i * 0.13, length: 0.3, gain: 0.11, type: 'sine' }));
+  const notes = [392, 329.63, 261.63, 196];
+  for (let i = 0; i < notes.length; i++) {
+    blip({ freq: notes[i], to: notes[i] * 0.94, at: i * 0.14, span: 0.3, type: 'sine', gain: 0.2 });
+  }
 }
 
-/** A tick for the last seconds of the clock, so time pressure is heard as well as seen. */
-export function playTick(second) {
-  tone(second % 2 === 0 ? 620 : 500, { length: 0.05, gain: 0.05, type: 'square' });
+// A quiet click under twelve seconds, a harder one under five.
+export function playTick(second = 0) {
+  const left = Number(second) || 0;
+  if (left > 12) return;
+  const urgent = left <= 5;
+  blip({
+    freq: urgent ? 1050 : 760,
+    to: urgent ? 1050 : 760,
+    span: urgent ? 0.08 : 0.06,
+    type: 'sine',
+    gain: urgent ? 0.16 : 0.1,
+  });
 }

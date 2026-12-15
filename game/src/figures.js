@@ -1,327 +1,450 @@
-// The flat shapes both prints are made of: balloons, clouds, tents, hangars, trucks, trees and the
-// small crowd. Every shape takes plain numbers and paints in the one ink outline, so a change is a
-// different argument in a scene file and never a different drawing routine.
-import { INK, CREAM, ink } from './palette.js';
+// The flat poster shapes both prints are made of.
+// Every figure paints inside the current transform and carries a 2.2 px ink outline.
+// No gradients here except the two glows (a lit balloon and a lit lantern).
 
-const OUT = 2.2;
+import { INK, CREAM, ink } from './palette.js'
 
-/** A balloon: envelope with vertical gores, ropes and a basket, all pivoting on `tilt`. */
+const LINE = 2.2
+
+// '#rrggbb' -> 'rgba(r, g, b, a)'; anything else passes through untouched.
+function fade(colour, a) {
+  if (typeof colour !== 'string') return colour
+  let hex = colour.trim()
+  if (hex[0] !== '#') return colour
+  hex = hex.slice(1)
+  if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2]
+  if (hex.length !== 6) return colour
+  const n = parseInt(hex, 16)
+  if (Number.isNaN(n)) return colour
+  return 'rgba(' + ((n >> 16) & 255) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255) + ', ' + a + ')'
+}
+
+function outline(ctx, width = LINE) {
+  ctx.lineWidth = width
+  ctx.strokeStyle = INK
+  ctx.lineJoin = 'round'
+  ctx.lineCap = 'round'
+  ctx.stroke()
+}
+
+// A closed path through points, smoothed by quadratic curves across their midpoints.
+function smoothClosed(ctx, pts) {
+  const n = pts.length
+  const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+  const start = mid(pts[n - 1], pts[0])
+  ctx.beginPath()
+  ctx.moveTo(start.x, start.y)
+  for (let i = 0; i < n; i += 1) {
+    const p = pts[i]
+    const m = mid(p, pts[(i + 1) % n])
+    ctx.quadraticCurveTo(p.x, p.y, m.x, m.y)
+  }
+  ctx.closePath()
+}
+
 export function balloon(ctx, { x, y, r, tilt = 0, skin, basket = '#8a5a34', gores = 4, glow = null }) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(tilt);
+  ctx.save()
+  ctx.translate(x, y)
   if (glow) {
-    const g = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 2.1);
-    g.addColorStop(0, glow);
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 2.1, 0, Math.PI * 2);
-    ctx.fill();
+    const halo = ctx.createRadialGradient(0, 0, r * 0.18, 0, 0, r * 2.15)
+    halo.addColorStop(0, fade(glow, 0.6))
+    halo.addColorStop(0.55, fade(glow, 0.22))
+    halo.addColorStop(1, fade(glow, 0))
+    ctx.fillStyle = halo
+    ctx.beginPath()
+    ctx.arc(0, 0, r * 2.15, 0, Math.PI * 2)
+    ctx.fill()
   }
-  const top = -r * 1.06;
-  const waist = r * 0.34;
-  const foot = r * 0.94;
-  ctx.beginPath();
-  ctx.moveTo(0, top);
-  ctx.bezierCurveTo(r * 0.92, top + r * 0.22, r * 1.02, r * 0.56, waist, foot);
-  ctx.bezierCurveTo(r * 0.2, foot + r * 0.12, -r * 0.2, foot + r * 0.12, -waist, foot);
-  ctx.bezierCurveTo(-r * 1.02, r * 0.56, -r * 0.92, top + r * 0.22, 0, top);
-  ctx.closePath();
-  ctx.fillStyle = skin[0];
-  ctx.fill();
-  ctx.save();
-  ctx.clip();
-  for (let i = 1; i < gores; i++) {
-    const t = i / gores;
-    ctx.beginPath();
-    const w0 = (t * 2 - 1) * r * 0.95;
-    const w1 = (t * 2 - 1) * waist;
-    ctx.moveTo(w0, top);
-    ctx.quadraticCurveTo(w0 * 1.16, r * 0.1, w1, foot);
-    ctx.lineTo(w1 + (r * 1.4) / gores, foot);
-    ctx.quadraticCurveTo(w0 * 1.16 + (r * 1.4) / gores, r * 0.1, w0 + (r * 1.4) / gores, top);
-    ctx.closePath();
-    ctx.fillStyle = skin[i % skin.length];
-    ctx.fill();
+  ctx.rotate(tilt)
+
+  const top = -r * 1.06
+  const waistY = r * 0.94
+  const waistX = r * 0.34
+
+  const envelope = () => {
+    ctx.beginPath()
+    ctx.moveTo(0, top)
+    ctx.bezierCurveTo(r * 0.62, top, r, -r * 0.5, r, r * 0.2)
+    ctx.bezierCurveTo(r, r * 0.68, r * 0.66, waistY, waistX, waistY)
+    ctx.quadraticCurveTo(0, r * 1.14, -waistX, waistY)
+    ctx.bezierCurveTo(-r * 0.66, waistY, -r, r * 0.68, -r, r * 0.2)
+    ctx.bezierCurveTo(-r, -r * 0.5, -r * 0.62, top, 0, top)
+    ctx.closePath()
   }
-  ctx.restore();
-  ctx.lineWidth = OUT;
-  ctx.strokeStyle = INK;
-  ctx.stroke();
-  // Ropes and basket.
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.moveTo(-waist * 0.8, foot);
-  ctx.lineTo(-r * 0.2, foot + r * 0.36);
-  ctx.moveTo(waist * 0.8, foot);
-  ctx.lineTo(r * 0.2, foot + r * 0.36);
-  ctx.stroke();
-  const bw = r * 0.34;
-  const bh = r * 0.3;
-  ctx.beginPath();
-  ctx.rect(-bw, foot + r * 0.36, bw * 2, bh);
-  ctx.fillStyle = basket;
-  ctx.fill();
-  ctx.lineWidth = OUT;
-  ctx.strokeStyle = INK;
-  ctx.stroke();
-  ctx.restore();
+
+  envelope()
+  ctx.fillStyle = skin[0]
+  ctx.fill()
+
+  const bands = Math.max(1, Math.round(gores))
+  const extra = skin.length - 1
+  if (extra > 0 && bands > 1) {
+    ctx.save()
+    envelope()
+    ctx.clip()
+    for (let i = 1; i < bands; i += 2) {
+      const x0 = -r + (2 * r * i) / bands
+      const x1 = -r + (2 * r * (i + 1)) / bands
+      ctx.fillStyle = skin[1 + (((i - 1) / 2) % extra)]
+      ctx.beginPath()
+      ctx.rect(x0, top - r * 0.2, x1 - x0, waistY - top + r * 0.4)
+      ctx.fill()
+    }
+    ctx.restore()
+  }
+
+  envelope()
+  outline(ctx)
+
+  const basketW = r * 0.68
+  const basketH = r * 0.3
+  const basketTop = waistY + r * 0.26
+
+  ctx.strokeStyle = INK
+  ctx.lineWidth = LINE * 0.85
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(-waistX * 0.72, waistY - r * 0.02)
+  ctx.lineTo(-basketW * 0.44, basketTop)
+  ctx.moveTo(waistX * 0.72, waistY - r * 0.02)
+  ctx.lineTo(basketW * 0.44, basketTop)
+  ctx.stroke()
+
+  ctx.beginPath()
+  ctx.rect(-basketW / 2, basketTop, basketW, basketH)
+  ctx.fillStyle = basket
+  ctx.fill()
+  outline(ctx)
+
+  ctx.restore()
 }
 
-/** A cloud: three overlapping discs with a flat underside. */
 export function cloud(ctx, { x, y, w, h, colour = CREAM, alpha = 0.9 }) {
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = colour;
-  ctx.beginPath();
-  ctx.arc(x - w * 0.3, y, h * 0.62, 0, Math.PI * 2);
-  ctx.arc(x, y - h * 0.28, h * 0.86, 0, Math.PI * 2);
-  ctx.arc(x + w * 0.32, y, h * 0.56, 0, Math.PI * 2);
-  ctx.rect(x - w * 0.46, y, w * 0.92, h * 0.56);
-  ctx.fill();
-  ctx.restore();
+  const hw = w * 0.5
+  const hh = h * 0.5
+  ctx.beginPath()
+  ctx.moveTo(x - hw, y + hh)
+  ctx.lineTo(x - hw, y + h * 0.06)
+  ctx.bezierCurveTo(x - hw * 1.04, y - h * 0.44, x - w * 0.16, y - h * 0.48, x - w * 0.14, y - h * 0.1)
+  ctx.bezierCurveTo(x - w * 0.1, y - h * 0.64, x + w * 0.22, y - h * 0.6, x + w * 0.18, y - h * 0.1)
+  ctx.bezierCurveTo(x + w * 0.4, y - h * 0.34, x + w * 0.56, y - h * 0.04, x + hw, y + h * 0.18)
+  ctx.lineTo(x + hw, y + hh)
+  ctx.closePath()
+
+  ctx.save()
+  ctx.globalAlpha = alpha
+  ctx.fillStyle = colour
+  ctx.fill()
+  ctx.restore()
+  outline(ctx)
 }
 
-/** A sun: a flat disc, with optional rays. */
 export function sun(ctx, { x, y, r, colour, rays = 0, rayColour = colour }) {
-  ctx.save();
-  if (rays > 0) {
-    ctx.strokeStyle = rayColour;
-    ctx.lineWidth = r * 0.14;
-    for (let i = 0; i < rays; i++) {
-      const a = (i / rays) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.moveTo(x + Math.cos(a) * r * 1.28, y + Math.sin(a) * r * 1.28);
-      ctx.lineTo(x + Math.cos(a) * r * 1.62, y + Math.sin(a) * r * 1.62);
-      ctx.stroke();
+  const count = Math.max(0, Math.round(rays))
+  if (count > 0) {
+    ctx.save()
+    ctx.strokeStyle = rayColour
+    ctx.lineWidth = Math.max(3, r * 0.15)
+    ctx.lineCap = 'round'
+    for (let i = 0; i < count; i += 1) {
+      const a = (i / count) * Math.PI * 2 - Math.PI / 2
+      ctx.beginPath()
+      ctx.moveTo(x + Math.cos(a) * r * 1.28, y + Math.sin(a) * r * 1.28)
+      ctx.lineTo(x + Math.cos(a) * r * 1.62, y + Math.sin(a) * r * 1.62)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, Math.PI * 2)
+  ctx.fillStyle = colour
+  ctx.fill()
+  outline(ctx)
+}
+
+export function hill(ctx, { x, y, w, h, colour }) {
+  const ridgeY = y + h * 0.4
+  const peak = y - h * 0.34
+  ctx.beginPath()
+  ctx.moveTo(x, y + h)
+  ctx.lineTo(x, ridgeY)
+  ctx.quadraticCurveTo(x + w * 0.5, peak, x + w, ridgeY)
+  ctx.lineTo(x + w, y + h)
+  ctx.closePath()
+  ctx.fillStyle = colour
+  ctx.fill()
+
+  ctx.beginPath()
+  ctx.moveTo(x, ridgeY)
+  ctx.quadraticCurveTo(x + w * 0.5, peak, x + w, ridgeY)
+  outline(ctx)
+}
+
+export function tent(ctx, { x, y, w, h, skin, door = 0, pennant = null }) {
+  const apexX = x + w * 0.5
+  const apexY = y - h
+  const stripes = Math.max(2, skin.length > 1 ? 5 : 0)
+
+  ctx.beginPath()
+  ctx.moveTo(x, y)
+  ctx.lineTo(apexX, apexY)
+  ctx.lineTo(x + w, y)
+  ctx.closePath()
+  ctx.fillStyle = skin[0]
+  ctx.fill()
+
+  if (skin.length > 1) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+    ctx.lineTo(apexX, apexY)
+    ctx.lineTo(x + w, y)
+    ctx.closePath()
+    ctx.clip()
+    ctx.fillStyle = skin[1]
+    const sw = w / stripes
+    for (let i = 1; i < stripes; i += 2) {
+      ctx.fillRect(x + sw * i, apexY - 4, sw, h + 10)
+    }
+    ctx.restore()
+  }
+
+  ctx.beginPath()
+  ctx.moveTo(x, y)
+  ctx.lineTo(apexX, apexY)
+  ctx.lineTo(x + w, y)
+  ctx.closePath()
+  outline(ctx)
+
+  if (door) {
+    const dw = w * 0.17
+    const dh = h * 0.62
+    ctx.beginPath()
+    ctx.moveTo(apexX - dw, y)
+    ctx.quadraticCurveTo(apexX, y - dh, apexX + dw, y)
+    ctx.closePath()
+    ctx.fillStyle = door
+    ctx.fill()
+    outline(ctx)
+  }
+
+  if (pennant) {
+    const capY = apexY - h * 0.26
+    ctx.beginPath()
+    ctx.moveTo(apexX, apexY)
+    ctx.lineTo(apexX, capY)
+    ctx.strokeStyle = INK
+    ctx.lineWidth = LINE
+    ctx.lineCap = 'round'
+    ctx.stroke()
+
+    const dir = pennant.dir < 0 ? -1 : 1
+    ctx.beginPath()
+    ctx.moveTo(apexX, capY)
+    ctx.lineTo(apexX + w * 0.17 * dir, capY + h * 0.08)
+    ctx.lineTo(apexX, capY + h * 0.16)
+    ctx.closePath()
+    ctx.fillStyle = pennant.colour
+    ctx.fill()
+    outline(ctx)
+  }
+}
+
+export function fence(ctx, { x, y, w, h, posts, colour }) {
+  const count = Math.max(2, Math.round(posts))
+  const railH = Math.max(2, h * 0.17)
+  const postW = Math.max(3, h * 0.13)
+  const step = w / (count - 1)
+  const postTop = y + h * 0.02
+  const postBottom = y + h * 0.88
+
+  ctx.fillStyle = colour
+  ctx.save()
+  ctx.lineJoin = 'round'
+  for (let i = 0; i < count; i += 1) {
+    const px = x + step * i - postW / 2
+    ctx.beginPath()
+    ctx.rect(px, postTop, postW, postBottom - postTop)
+    ctx.fill()
+    outline(ctx)
+  }
+  for (const railY of [y + h * 0.12, y + h * 0.58]) {
+    ctx.beginPath()
+    ctx.rect(x, railY, w, railH)
+    ctx.fill()
+    outline(ctx)
+  }
+  ctx.restore()
+}
+
+export function tree(ctx, { x, y, h, canopy, trunk = '#6b4a2f' }) {
+  const trunkW = Math.max(4, h * 0.13)
+  const trunkTop = y - h * 0.46
+  ctx.beginPath()
+  ctx.rect(x - trunkW * 0.5, trunkTop, trunkW, y - trunkTop)
+  ctx.fillStyle = trunk
+  ctx.fill()
+  outline(ctx)
+
+  const cx = x
+  const cy = y - h * 0.66
+  const rx = h * 0.36
+  const ry = h * 0.33
+  const lobes = 7
+  const pts = []
+  for (let i = 0; i < lobes; i += 1) {
+    const a = -Math.PI / 2 + (i / lobes) * Math.PI * 2
+    const scale = i % 2 === 0 ? 1 : 0.88
+    pts.push({ x: cx + Math.cos(a) * rx * scale, y: cy + Math.sin(a) * ry * scale })
+  }
+  smoothClosed(ctx, pts)
+  ctx.fillStyle = canopy
+  ctx.fill()
+  outline(ctx)
+}
+
+export function bunting(ctx, { x1, y1, x2, y2, sag, flags, colours, skip = -1 }) {
+  const cx = (x1 + x2) * 0.5
+  const cy = (y1 + y2) * 0.5 + sag * 2
+  const skipSet = new Set(Array.isArray(skip) ? skip : skip >= 0 ? [skip] : [])
+  const at = (t) => {
+    const u = 1 - t
+    return {
+      x: u * u * x1 + 2 * u * t * cx + t * t * x2,
+      y: u * u * y1 + 2 * u * t * cy + t * t * y2,
     }
   }
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fillStyle = colour;
-  ctx.fill();
-  ctx.restore();
-}
 
-/** A hill: a soft band filled to the bottom of the panel. */
-export function hill(ctx, { x, y, w, h, colour }) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(x - w * 0.1, y + h);
-  ctx.quadraticCurveTo(x + w * 0.5, y - h * 0.35, x + w * 1.1, y + h);
-  ctx.closePath();
-  ctx.fillStyle = colour;
-  ctx.fill();
-  ctx.restore();
-}
+  ctx.save()
+  ctx.strokeStyle = INK
+  ctx.lineWidth = LINE
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(x1, y1)
+  ctx.quadraticCurveTo(cx, cy, x2, y2)
+  ctx.stroke()
 
-/** A marquee tent with a door and a pennant on its ridge. */
-export function tent(ctx, { x, y, w, h, skin, door = 0, pennant = null }) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(x - w / 2, y);
-  ctx.lineTo(x, y - h);
-  ctx.lineTo(x + w / 2, y);
-  ctx.closePath();
-  ctx.fillStyle = skin[0];
-  ctx.fill();
-  ctx.save();
-  ctx.clip();
-  for (let i = 0; i < 4; i++) {
-    if (i % 2) continue;
-    ctx.beginPath();
-    ctx.moveTo(x - w / 2 + (i * w) / 4, y);
-    ctx.lineTo(x - w / 2 + ((i + 1) * w) / 4, y);
-    ctx.lineTo(x - w / 2 + ((i + 1) * w) / 4, y - h);
-    ctx.closePath();
-    ctx.fillStyle = skin[1];
-    ctx.fill();
+  const count = Math.max(0, Math.round(flags))
+  const palette = colours && colours.length ? colours : [CREAM]
+  for (let i = 0; i < count; i += 1) {
+    if (skipSet.has(i)) continue
+    const p = at((i + 0.5) / count)
+    ctx.beginPath()
+    ctx.moveTo(p.x - 10, p.y)
+    ctx.lineTo(p.x + 10, p.y)
+    ctx.lineTo(p.x, p.y + 21)
+    ctx.closePath()
+    ctx.fillStyle = palette[i % palette.length]
+    ctx.fill()
+    outline(ctx, LINE * 0.9)
   }
-  ctx.restore();
-  ctx.lineWidth = OUT;
-  ctx.strokeStyle = INK;
-  ctx.stroke();
-  if (door !== 0) {
-    ctx.beginPath();
-    ctx.moveTo(x - w * 0.12, y);
-    ctx.quadraticCurveTo(x, y - h * 0.34, x + w * 0.12, y);
-    ctx.closePath();
-    ctx.fillStyle = door;
-    ctx.fill();
-    ctx.stroke();
-  }
-  if (pennant) {
-    ctx.beginPath();
-    ctx.moveTo(x, y - h);
-    ctx.lineTo(x, y - h - 30);
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(x, y - h - 30);
-    if (pennant.dir > 0) ctx.lineTo(x + 34, y - h - 21);
-    else ctx.lineTo(x - 34, y - h - 21);
-    ctx.lineTo(x, y - h - 12);
-    ctx.closePath();
-    ctx.fillStyle = pennant.colour;
-    ctx.fill();
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-  }
-  ctx.restore();
+  ctx.restore()
 }
 
-/** A fence: rails between posts, `posts` of them. */
-export function fence(ctx, { x, y, w, h, posts, colour }) {
-  ctx.save();
-  ctx.strokeStyle = colour;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(x, y - h * 0.68);
-  ctx.lineTo(x + w, y - h * 0.62);
-  ctx.moveTo(x, y - h * 0.32);
-  ctx.lineTo(x + w, y - h * 0.26);
-  ctx.stroke();
-  for (let i = 0; i < posts; i++) {
-    const px = x + (w * i) / Math.max(1, posts - 1);
-    ctx.beginPath();
-    ctx.rect(px - 2.6, y - h, 5.2, h);
-    ctx.fillStyle = colour;
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-/** A tree: trunk and three canopy discs. */
-export function tree(ctx, { x, y, h, canopy, trunk = '#6b4a2f' }) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(x - h * 0.05, y - h * 0.42, h * 0.1, h * 0.42);
-  ctx.fillStyle = trunk;
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(x, y - h * 0.62, h * 0.26, 0, Math.PI * 2);
-  ctx.arc(x - h * 0.18, y - h * 0.48, h * 0.19, 0, Math.PI * 2);
-  ctx.arc(x + h * 0.19, y - h * 0.5, h * 0.21, 0, Math.PI * 2);
-  ctx.fillStyle = canopy;
-  ctx.fill();
-  ctx.restore();
-}
-
-/** A string of bunting between two points, `sag` pixels lower in the middle. */
-export function bunting(ctx, { x1, y1, x2, y2, sag, flags, colours, skip = -1 }) {
-  ctx.save();
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.moveTo(x1, y1);
-  ctx.quadraticCurveTo((x1 + x2) / 2, (y1 + y2) / 2 + sag * 2, x2, y2);
-  ctx.stroke();
-  for (let i = 0; i < flags; i++) {
-    const skipped = Array.isArray(skip) ? skip.includes(i) : i === skip;
-    if (skipped) continue;
-    const t = (i + 0.5) / flags;
-    const px = (1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * ((x1 + x2) / 2) + t * t * x2;
-    const py = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * ((y1 + y2) / 2 + sag * 2) + t * t * y2;
-    // Flags are drawn large enough to read when the print is shown at two thirds of its size.
-    ctx.beginPath();
-    ctx.moveTo(px - 10, py);
-    ctx.lineTo(px + 10, py);
-    ctx.lineTo(px, py + 21);
-    ctx.closePath();
-    ctx.fillStyle = colours[i % colours.length];
-    ctx.fill();
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = INK;
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-/** One standing figure: head, body, and an optional hat in its own colour. */
 export function person(ctx, { x, y, h, coat, hat = null, skin = '#f0c9a0' }) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(x, y - h * 0.82, h * 0.14, 0, Math.PI * 2);
-  ctx.fillStyle = skin;
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(x - h * 0.16, y);
-  ctx.quadraticCurveTo(x - h * 0.2, y - h * 0.62, x, y - h * 0.66);
-  ctx.quadraticCurveTo(x + h * 0.2, y - h * 0.62, x + h * 0.16, y);
-  ctx.closePath();
-  ctx.fillStyle = coat;
-  ctx.fill();
+  const headR = h * 0.15
+  const headY = y - h * 0.84
+  const shoulderY = y - h * 0.68
+
+  ctx.beginPath()
+  ctx.moveTo(x - h * 0.13, shoulderY)
+  ctx.quadraticCurveTo(x - h * 0.32, y - h * 0.3, x - h * 0.23, y)
+  ctx.lineTo(x + h * 0.23, y)
+  ctx.quadraticCurveTo(x + h * 0.32, y - h * 0.3, x + h * 0.13, shoulderY)
+  ctx.quadraticCurveTo(x, shoulderY - h * 0.1, x - h * 0.13, shoulderY)
+  ctx.closePath()
+  ctx.fillStyle = coat
+  ctx.fill()
+  outline(ctx)
+
+  ctx.beginPath()
+  ctx.arc(x, headY, headR, 0, Math.PI * 2)
+  ctx.fillStyle = skin
+  ctx.fill()
+  outline(ctx)
+
   if (hat) {
-    ctx.beginPath();
-    ctx.arc(x, y - h * 0.86, h * 0.23, Math.PI, 0);
-    ctx.fillStyle = hat;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.rect(x - h * 0.29, y - h * 0.875, h * 0.58, h * 0.08);
-    ctx.fill();
+    ctx.fillStyle = hat
+    ctx.beginPath()
+    ctx.rect(x - headR * 1.55, headY - headR * 0.92, headR * 3.1, headR * 0.46)
+    ctx.fill()
+    outline(ctx)
+    ctx.beginPath()
+    ctx.moveTo(x - headR * 0.86, headY - headR * 0.86)
+    ctx.quadraticCurveTo(x, headY - headR * 2.1, x + headR * 0.86, headY - headR * 0.86)
+    ctx.closePath()
+    ctx.fill()
+    outline(ctx)
   }
-  ctx.restore();
 }
 
-/** A bird: two thin wings, big enough that one taking flight is a fair find. */
-export function bird(ctx, { x, y, size = 9, colour = INK }) {
-  ctx.save();
-  ctx.strokeStyle = colour;
-  ctx.lineWidth = 3;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(x - size, y);
-  ctx.quadraticCurveTo(x - size * 0.45, y - size * 0.8, x, y);
-  ctx.quadraticCurveTo(x + size * 0.45, y - size * 0.8, x + size, y);
-  ctx.stroke();
-  ctx.restore();
+export function bird(ctx, { x, y, size = 12, colour = INK }) {
+  ctx.save()
+  ctx.strokeStyle = colour
+  ctx.lineWidth = 3
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  ctx.beginPath()
+  ctx.moveTo(x - size, y)
+  ctx.quadraticCurveTo(x - size * 0.5, y - size * 0.72, x, y)
+  ctx.quadraticCurveTo(x + size * 0.5, y - size * 0.72, x + size, y)
+  ctx.stroke()
+  ctx.restore()
 }
 
-/** A star: a four-point sparkle. */
 export function star(ctx, { x, y, r, colour }) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(x, y - r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.quadraticCurveTo(x, y, x, y + r);
-  ctx.quadraticCurveTo(x, y, x - r, y);
-  ctx.quadraticCurveTo(x, y, x, y - r);
-  ctx.fillStyle = colour;
-  ctx.fill();
-  ctx.restore();
+  const inner = r * 0.26
+  ctx.beginPath()
+  ctx.moveTo(x, y - r)
+  ctx.quadraticCurveTo(x + inner * 0.4, y - inner * 0.4, x + r, y)
+  ctx.quadraticCurveTo(x + inner * 0.4, y + inner * 0.4, x, y + r)
+  ctx.quadraticCurveTo(x - inner * 0.4, y + inner * 0.4, x - r, y)
+  ctx.quadraticCurveTo(x - inner * 0.4, y - inner * 0.4, x, y - r)
+  ctx.closePath()
+  ctx.fillStyle = colour
+  ctx.fill()
+  outline(ctx, LINE * 0.85)
 }
 
-/** A lantern hanging from a point, with its glow. */
 export function lantern(ctx, { x, y, r, colour, glow = null, lit = true }) {
-  ctx.save();
-  if (glow && lit) {
-    const g = ctx.createRadialGradient(x, y, r * 0.4, x, y, r * 5.5);
-    g.addColorStop(0, glow);
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, r * 5.5, 0, Math.PI * 2);
-    ctx.fill();
+  const body = lit ? colour : '#2a2f3d'
+  if (glow) {
+    const halo = ctx.createRadialGradient(x, y, r * 0.2, x, y, r * 3.2)
+    halo.addColorStop(0, fade(glow, 0.5))
+    halo.addColorStop(0.6, fade(glow, 0.18))
+    halo.addColorStop(1, fade(glow, 0))
+    ctx.fillStyle = halo
+    ctx.beginPath()
+    ctx.arc(x, y, r * 3.2, 0, Math.PI * 2)
+    ctx.fill()
   }
-  ctx.beginPath();
-  ctx.rect(x - r, y - r * 1.25, r * 2, r * 2.4);
-  ctx.fillStyle = lit ? colour : '#2a2f3d';
-  ctx.fill();
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = INK;
-  ctx.stroke();
-  ctx.restore();
+
+  ctx.beginPath()
+  ctx.rect(x - r * 0.58, y - r * 1.42, r * 1.16, r * 0.4)
+  ctx.fillStyle = '#2a2f3d'
+  ctx.fill()
+  outline(ctx)
+
+  ctx.beginPath()
+  ctx.rect(x - r * 0.82, y - r, r * 1.64, r * 2)
+  ctx.fillStyle = body
+  ctx.fill()
+  outline(ctx)
+
+  if (lit) {
+    ctx.save()
+    ctx.globalAlpha = 0.35
+    ctx.fillStyle = CREAM
+    ctx.fillRect(x - r * 0.26, y - r * 0.62, r * 0.52, r * 1.24)
+    ctx.restore()
+  }
 }
 
-/** Ground shadow: a squashed dark ellipse. */
 export function shadow(ctx, { x, y, rx, ry, alpha = 0.18 }) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-  ctx.fillStyle = ink(alpha);
-  ctx.fill();
-  ctx.restore();
+  ctx.save()
+  ctx.fillStyle = ink(alpha)
+  ctx.beginPath()
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
 }
