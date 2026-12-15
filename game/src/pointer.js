@@ -1,72 +1,43 @@
-// Job: mouse aim and click, arrow-key aim in even steps, and Enter/Space/H/M/R.
-const STEP = 16;
+// Maps mouse and keyboard gestures onto scene coordinates and game actions.
+import { LAYOUT } from './theme.js';
 
-export function wirePointer(canvas, run, opts) {
-  const scale = (ev) => {
-    const r = canvas.getBoundingClientRect();
-    return { x: (ev.clientX - r.left) * (canvas.width / r.width), y: (ev.clientY - r.top) * (canvas.height / r.height) };
-  };
-  const onMark = (x, y) => {
-    const res = run.mark(x, y);
-    if (res !== 'none') opts.onResult(res);
-  };
+const movement = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const clamp = (n) => Math.max(0, Math.min(LAYOUT.scene - 2, n));
 
-  canvas.addEventListener('mousemove', (ev) => {
-    const p = scale(ev);
-    const pt = run.plateAt(p.x, p.y);
-    canvas.style.cursor = pt ? 'crosshair' : 'default';
+export function bindPointer(board, run, actions) {
+  board.addEventListener('click', (event) => {
+    const canvas = board.getBoundingClientRect();
+    const x = (event.clientX - canvas.left) * LAYOUT.width / canvas.width;
+    const y = (event.clientY - canvas.top) * LAYOUT.height / canvas.height - LAYOUT.plateY - LAYOUT.rim;
+    const plate = LAYOUT.plates.findIndex((left) => x >= left + LAYOUT.rim && x < left + LAYOUT.plate - LAYOUT.rim);
+    if (plate === -1 || y < 0 || y >= LAYOUT.scene) return;
+    const localX = x - LAYOUT.plates[plate] - LAYOUT.rim;
+    actions.input(event, () => {
+      Object.assign(run.aim, { x: clamp(Math.round(localX / 2) * 2), y: clamp(Math.round(y / 2) * 2), plate, shown: false });
+      return run.mark(localX, y);
+    });
   });
-  canvas.addEventListener('mousedown', (ev) => {
-    ev.preventDefault();
-    canvas.focus();
-    const p = scale(ev);
-    run.aim.on = false;
-    onMark(p.x, p.y);
-  });
-  canvas.addEventListener('touchstart', (ev) => {
-    const t = ev.changedTouches[0];
-    if (!t) return;
-    ev.preventDefault();
-    const p = scale(t);
-    onMark(p.x, p.y);
-  }, { passive: false });
 
-  canvas.addEventListener('keydown', (ev) => {
-    const aim = run.aim;
-    const bump = (dx, dy) => {
-      aim.x = Math.max(0, Math.min(615, aim.x + dx));
-      aim.y = Math.max(0, Math.min(615, aim.y + dy));
-      aim.on = true;
-      ev.preventDefault();
-    };
-    switch (ev.key) {
-      case 'ArrowLeft': bump(-STEP, 0); break;
-      case 'ArrowRight': bump(STEP, 0); break;
-      case 'ArrowUp': bump(0, -STEP); break;
-      case 'ArrowDown': bump(0, STEP); break;
-      case 'Enter':
-      case ' ':
-        ev.preventDefault();
-        if (run.over) opts.onRestart();
-        else opts.onMarkAt(aim.x, aim.y);
-        break;
-      case 'h':
-      case 'H':
-        ev.preventDefault();
-        opts.onHint();
-        break;
-      case 'm':
-      case 'M':
-        ev.preventDefault();
-        opts.onMute();
-        break;
-      case 'r':
-      case 'R':
-        ev.preventDefault();
-        opts.onRestart();
-        break;
-      default:
-        break;
-    }
+  window.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    const key = event.key.toLowerCase();
+    const direction = movement[event.key];
+    if (!direction && !['enter', ' ', 'h', 'm', 'r'].includes(key)) return;
+    event.preventDefault();
+    if (event.repeat && !direction) return;
+    if (key === 'r') { actions.restart(event); return; }
+    actions.input(event, () => {
+      if (key === 'm') { run.muted = !run.muted; return; }
+      if (run.scene !== 'playing') return;
+      if (key === 'h') { run.hint(); return; }
+      if (direction) {
+        run.aim.x = clamp(run.aim.x + direction[0] * LAYOUT.aimStep);
+        run.aim.y = clamp(run.aim.y + direction[1] * LAYOUT.aimStep);
+        run.aim.shown = true;
+      } else {
+        run.aim.shown = true;
+        return run.mark(run.aim.x, run.aim.y);
+      }
+    });
   });
 }

@@ -1,59 +1,43 @@
-// Job: WebAudio blips for find, miss, clear and win; silent until a gesture, never throws.
-let ac = null;
-let muted = false;
+// Plays brief, optional Web Audio notes after a trusted user gesture.
+const melodies = {
+  find: [660, 840], miss: [170], clear: [440, 554, 660], win: [523, 659, 784, 1047],
+};
 
-function ctxOf() {
-  if (ac) return ac;
-  try {
-    const Ctor = globalThis.AudioContext || globalThis.webkitAudioContext;
-    if (!Ctor) return null;
-    ac = new Ctor();
-  } catch {
-    ac = null;
-  }
-  return ac;
-}
-
-export function unmute() {
-  const a = ctxOf();
-  if (a && a.state === 'suspended') a.resume().catch(() => {});
-}
-
-export function toggleMute() {
-  muted = !muted;
-  return muted;
-}
-
-export function isMuted() {
-  return muted;
-}
-
-export function blip(kind) {
-  if (muted) return;
-  const a = ctxOf();
-  if (!a || a.state !== 'running') return;
-  const spec = {
-    find: [660, 990, 0.12, 'triangle'],
-    miss: [200, 130, 0.16, 'sawtooth'],
-    clear: [520, 780, 0.22, 'sine'],
-    win: [440, 880, 0.5, 'sine'],
-  }[kind];
-  if (!spec) return;
-  try {
-    const [f0, f1, dur, type] = spec;
-    const t = a.currentTime;
-    const osc = a.createOscillator();
-    const gain = a.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(f0, t);
-    osc.frequency.linearRampToValueAtTime(f1, t + dur);
-    gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(0.14, t + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    osc.connect(gain).connect(a.destination);
-    osc.start(t);
-    osc.stop(t + dur + 0.02);
-  } catch {
-    // A blocked or closed audio context must never break the frame.
-  }
+export function audio() {
+  let context;
+  let output;
+  return {
+    enable(muted) {
+      if (muted) return;
+      try {
+        if (!context) {
+          context = new AudioContext();
+          output = context.createGain();
+          output.connect(context.destination);
+        }
+        if (context.state === 'suspended') context.resume().catch(() => {});
+      } catch { /* The board does not rely on sound. */ }
+    },
+    mute(muted) {
+      if (output) output.gain.value = muted ? 0 : 1;
+    },
+    play(event, muted) {
+      if (muted || !context || !output || !melodies[event]) return;
+      try {
+        const now = context.currentTime;
+        for (const [i, hz] of melodies[event].entries()) {
+          const time = now + i * 0.075;
+          const tone = context.createOscillator();
+          const gain = context.createGain();
+          tone.frequency.value = hz;
+          gain.gain.setValueAtTime(0, time);
+          gain.gain.linearRampToValueAtTime(0.075, time + 0.015);
+          gain.gain.linearRampToValueAtTime(0, time + 0.12);
+          tone.connect(gain).connect(output);
+          tone.start(time);
+          tone.stop(time + 0.12);
+        }
+      } catch { /* Audio may be disabled by the browser or device. */ }
+    },
+  };
 }

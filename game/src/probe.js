@@ -1,77 +1,55 @@
-// Job: paint each room twice offscreen, diff the pixels, and attribute every changed pixel to a prop.
-import { LAYOUT } from './theme.js';
-import { buildRooms } from './places.js';
+// Prints each room twice and measures the pixels changed by each ornament.
+import { place } from './places.js';
+import { LAYOUT, RUN } from './theme.js';
 
-const THRESHOLD = 14;
+export const contains = ({ x, y, w, h }, px, py, pad = 0) =>
+  px >= x - pad && px < x + w + pad && py >= y - pad && py < y + h + pad;
 
-function paintRoom(room, variant) {
-  const canvas = document.createElement('canvas');
-  canvas.width = LAYOUT.scene;
-  canvas.height = LAYOUT.scene;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.save();
-  room.pal.back(ctx, room.pal.light);
-  ctx.restore();
-  for (const p of room.props) p.draw(ctx, room.pal, p.box, p.change ? variant : 0);
-  return { canvas, ctx };
-}
-
-function diffOf(a, b) {
-  const da = a.ctx.getImageData(0, 0, a.canvas.width, a.canvas.height).data;
-  const db = b.ctx.getImageData(0, 0, b.canvas.width, b.canvas.height).data;
-  const mask = new Uint8Array(a.canvas.width * a.canvas.height);
-  let total = 0;
-  for (let i = 0, p = 0; i < da.length; i += 4, p += 1) {
-    const d = Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]);
-    if (d > THRESHOLD) {
-      mask[p] = 1;
-      total += 1;
-    }
-  }
-  return { mask, total };
-}
-
-export function buildProbe(seed) {
-  const rooms = buildRooms(seed);
-  const out = rooms.map((room) => {
-    const left = paintRoom(room, 0);
-    const right = paintRoom(room, 1);
-    const { mask, total } = diffOf(left, right);
-    const w = LAYOUT.scene;
-    const shifts = room.props.filter((p) => p.change).map((p) => ({
-      id: p.id,
-      kind: p.kind,
-      box: { ...p.box },
-      pixels: 0,
-      bounds: { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity },
-    }));
-    let unowned = 0;
-    for (let p = 0; p < mask.length; p += 1) {
-      if (!mask[p]) continue;
-      const x = p % w;
-      const y = (p - x) / w;
-      const owner = shifts.find((s) => (
-        x >= s.box.x && x < s.box.x + s.box.w && y >= s.box.y && y < s.box.y + s.box.h
-      ));
-      if (!owner) {
-        unowned += 1;
-        continue;
-      }
-      owner.pixels += 1;
-      if (x < owner.bounds.x0) owner.bounds.x0 = x;
-      if (y < owner.bounds.y0) owner.bounds.y0 = y;
-      if (x > owner.bounds.x1) owner.bounds.x1 = x;
-      if (y > owner.bounds.y1) owner.bounds.y1 = y;
-    }
-    if (unowned > 0) throw new Error(`${room.name}: ${unowned} changed pixels have no owner prop`);
-    const want = room.meta.count;
-    if (shifts.length !== want) throw new Error(`${room.name}: ${shifts.length} shifts, want ${want}`);
-    for (const s of shifts) {
-      if (s.pixels < 140) throw new Error(`${room.name}/${s.kind}: only ${s.pixels} changed pixels`);
-      s.bounds.w = s.bounds.x1 - s.bounds.x0 + 1;
-      s.bounds.h = s.bounds.y1 - s.bounds.y0 + 1;
-    }
-    return { meta: room.meta, name: room.name, pal: room.pal, shifts, pixels: total, left, right };
+export function probe(index, seed) {
+  const room = place(index, seed);
+  const size = LAYOUT.scene;
+  const contexts = [0, 1].map(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+    ctx.lineJoin = ctx.lineCap = 'round';
+    room.background(ctx);
+    return ctx;
   });
-  return { rooms: out, seed };
+  const props = room.props.map((prop) => prop.moves ? {
+    ...prop, backdrop: contexts[0].getImageData(prop.x, prop.y, prop.w, prop.h),
+  } : prop);
+  const pixels = contexts.map((ctx, variant) => {
+    for (const prop of props) prop.draw(ctx, room.palette, prop, variant);
+    return ctx.getImageData(0, 0, size, size).data;
+  });
+
+  const bounds = props.map(() => ({ minX: size, minY: size, maxX: -1, maxY: -1, pixels: 0 }));
+  const [a, b] = pixels;
+  for (let i = 0; i < a.length; i += 4) {
+    if (Math.abs(a[i] - b[i]) <= RUN.threshold && Math.abs(a[i + 1] - b[i + 1]) <= RUN.threshold &&
+      Math.abs(a[i + 2] - b[i + 2]) <= RUN.threshold) continue;
+    const x = (i / 4) % size;
+    const y = Math.floor(i / 4 / size);
+    let owner = -1;
+    for (const [j, prop] of props.entries()) {
+      if (!contains(prop, x, y)) continue;
+      if (owner !== -1) throw new Error(`Room ${index + 1}: two changes own ${x},${y}`);
+      owner = j;
+    }
+    if (owner === -1) throw new Error(`Room ${index + 1}: no change owns ${x},${y}`);
+    const found = bounds[owner];
+    found.minX = Math.min(found.minX, x);
+    found.minY = Math.min(found.minY, y);
+    found.maxX = Math.max(found.maxX, x);
+    found.maxY = Math.max(found.maxY, y);
+    found.pixels++;
+  }
+  if (bounds.length !== room.count) throw new Error(`Room ${index + 1}: wrong change count`);
+  const shifts = bounds.map(({ minX, minY, maxX, maxY, pixels: count }, i) => {
+    const { id } = props[i];
+    if (count < RUN.minPixels) throw new Error(`Room ${index + 1}: ${id} changes only ${count} pixels`);
+    return { id, x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1, pixels: count };
+  });
+  return { name: room.name, set: room.set, shifts, plates: contexts.map((ctx) => ctx.canvas) };
 }

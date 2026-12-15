@@ -1,3 +1,4 @@
+<!-- Hosts and scales the game board with no external assets. -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -6,19 +7,20 @@
   <title>Glasshouse Nine</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <style>
-    html, body { height: 100%; margin: 0; background: #22333a; overflow: hidden; }
-    body { display: grid; place-items: center; }
-    canvas { display: block; width: min(1280px, 100vw, 156.09756vh); height: auto;
-      aspect-ratio: 1280 / 820; cursor: crosshair; touch-action: manipulation; }
-    canvas:focus-visible { outline: 3px solid #f2c14e; outline-offset: -3px; }
+    :root { --ink: #22333a; --paper: #f3ecdc; }
+    html, body { margin: 0; overflow-x: clip; background: var(--paper); }
+    body { min-height: 100dvh; display: grid; place-items: center; }
+    canvas { display: block; width: min(100%, 156.09756dvh); height: auto; cursor: crosshair; }
+    canvas:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
+    output { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
   </style>
-  <noscript>Glasshouse Nine needs JavaScript and canvas.</noscript>
+  <script type="module" src="./src/boot.js"></script>
 </head>
 <body>
-  <canvas id="board" width="1280" height="820" tabindex="0"
-    aria-label="Glasshouse Nine, a spot the difference game. Arrow keys aim, Enter marks, H hint, M mute, R restart.">
-    Glasshouse Nine needs a browser with canvas support.
+  <canvas id="board" width="1280" height="820" tabindex="0" aria-label="Glasshouse Nine, a timed spot the difference game" aria-describedby="instructions">
+    Glasshouse Nine needs a browser that supports the HTML canvas.
   </canvas>
-  <script type="module" src="./src/boot.js"></script>
+  <output id="instructions">Compare two prints. Click a difference in either print, or aim with the arrow keys and mark with Enter or Space. H gives a hint, M mutes the sound, and R restarts.</output>
+  <output id="status" aria-live="polite"></output>
 </body>
 </html>

@@ -1,211 +1,168 @@
-// Job: the three rooms: their palette, painted backdrop, and the prop list with boxes.
-import { LIGHT, PLACES, COLORS as C } from './theme.js';
-import { makeDie } from './die.js';
-import { box, line, wash, rgba } from './stroke.js';
-import * as A from './ornaments.js';
+// Composes three conservatory rooms and locates their fixed differences.
+import { die } from './die.js';
+import * as art from './ornaments.js';
+import { archPath, box, disc, line, oval, paint, poly, wash } from './stroke.js';
+import { COLOR, LAYOUT, LIGHT, PLACES } from './theme.js';
 
-const KIND = {
-  crate: A.crate,
-  spray: A.spray,
-  stack: A.stack,
-  can: A.can,
-  fern: A.fern,
-  jar: A.jar,
-  stool: A.stool,
-  trug: A.trug,
-  potRow: A.potRow,
-  potCluster: A.potCluster,
-  seedTray: A.seedTray,
-  lantern: A.lantern,
-  bracket: A.bracket,
-  snail: A.snail,
-  potUp: A.potUp,
-  hanger: A.hanger,
-  trowel: A.trowel,
-  lamp: A.lamp,
-  dragonfly: A.dragonfly,
-  sign: A.sign,
-  bench: A.bench,
-  plank: A.plank,
-  reeds: A.reeds,
-  ripple: A.ripple,
-  pad: A.pad,
-  frog: A.frog,
-  pebble: A.pebble,
-  stones: A.stones,
-};
-
-// The glass panes: the one place a translucent wash is allowed.
-function panes(ctx, light, h) {
-  const gap = 12;
-  const w = (616 - gap * 5) / 4;
-  for (let i = 0; i < 4; i += 1) {
-    const x = gap + i * (w + gap);
-    wash(ctx, x, 0, w, h, rgba(light.sky, 0.96), rgba(light.sky, 0.42));
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = C.ink;
-    ctx.strokeRect(x + 1.5, -2, w - 3, h + 3);
-    line(ctx, x + w / 2, 0, x + w / 2, h, C.ink, 4);
-    line(ctx, x, h * 0.44, x + w, h * 0.44, C.ink, 4);
+function windows(ctx, p, rng, widths, top, sill, rise, sun) {
+  const size = LAYOUT.scene;
+  box(ctx, 0, 0, size, size, p.wall);
+  let x = 14;
+  for (const w of widths) {
+    const h = sill - top;
+    archPath(ctx, x, top, w, h, rise);
+    ctx.save();
+    ctx.clip();
+    box(ctx, x, top, w, h, p.sky);
+    wash(ctx, x, top, w, h, p.sky, p.light);
+    if (sun.x > x && sun.x < x + w) disc(ctx, sun.x, sun.y, sun.r, p.sun);
+    const ridge = [x, sill - 42];
+    for (let u = x + 17; u < x + w; u += 27) ridge.push(u, sill - rng.range(32, 75));
+    ridge.push(x + w, sill - 54, x + w, sill, x, sill);
+    poly(ctx, ridge, p.shadow);
+    line(ctx, [x + w / 2, top, x + w / 2, sill], p.glass, 5);
+    line(ctx, [x, top + rise + 14, x + w, top + rise + 14], p.glass, 5);
+    line(ctx, [x, sill - 86, x + w, sill - 86], p.glass, 5);
+    ctx.restore();
+    archPath(ctx, x, top, w, h, rise);
+    paint(ctx, null, p.glass, 7);
+    archPath(ctx, x - 5, top - 5, w + 10, h + 5, rise + 3);
+    paint(ctx, null, p.ink);
+    x += w + 16;
   }
+  box(ctx, 0, sill, size, 12, p.glass, p.ink);
+  box(ctx, 0, sill + 12, size, 7, p.light, p.ink);
 }
 
-function dawnBack(ctx, light) {
-  ctx.fillStyle = light.wall;
-  ctx.fillRect(0, 0, 616, 616);
-  panes(ctx, light, 188);
-  box(ctx, 0, 188, 616, 12, C.terra, C.ink, 3);
-  ctx.fillStyle = light.shadow;
-  ctx.fillRect(0, 472, 616, 144);
-  for (let i = 1; i < 5; i += 1) line(ctx, 0, 472 + i * 28, 616, 472 + i * 28, light.wall, 3);
-  box(ctx, 0, 430, 616, 42, C.terra, C.ink, 3);
-  for (let i = 0; i < 3; i += 1) line(ctx, 8, 440 + i * 10, 608, 440 + i * 10, C.terraHi, 3);
-  box(ctx, 0, 430, 616, 7, C.terraHi, null);
-}
-
-function noonBack(ctx, light) {
-  ctx.fillStyle = light.wall;
-  ctx.fillRect(0, 0, 616, 616);
-  panes(ctx, light, 126);
-  for (const top of [150, 290, 430]) {
-    box(ctx, 0, top - 16, 616, 16, C.terraHi, C.ink, 3);
-    box(ctx, 0, top, 616, 8, light.shadow, null);
-    for (const x of [30, 150, 380, 500]) {
-      box(ctx, x, top, 11, 36, C.dim, C.ink, 3, 2);
-      line(ctx, x + 9, top + 34, x + 42, top + 3, C.dim, 9);
-    }
+function tiles(ctx, p, y) {
+  const size = LAYOUT.scene;
+  box(ctx, 0, y, size, size - y, p.shadow);
+  poly(ctx, [0, y + 11, 253, y + 11, 114, size, 0, size], p.wall);
+  poly(ctx, [363, y, size, y, size, size, 502, size], p.wall);
+  for (const [top, bottom] of [[60, -26], [185, 125], [308, 308], [431, 491], [556, 642]]) {
+    line(ctx, [top, y, bottom, size], p.dim);
   }
-  ctx.fillStyle = light.shadow;
-  ctx.fillRect(0, 590, 616, 26);
-  line(ctx, 0, 590, 616, 590, C.ink, 3);
+  for (const v of [y, y + 30, y + 79, y + 148]) line(ctx, [0, v, size, v], p.dim);
 }
 
-function duskBack(ctx, light) {
-  ctx.fillStyle = light.wall;
-  ctx.fillRect(0, 0, 616, 340);
-  panes(ctx, light, 168);
-  box(ctx, 0, 168, 616, 10, C.terra, C.ink, 3);
-  box(ctx, 0, 178, 616, 152, C.leafLo, null);
-  for (let i = 0; i < 7; i += 1) {
-    const x = 18 + i * 88;
-    box(ctx, x, 200 + (i % 2) * 22, 34, 44, C.leaf, null, 0, 16);
-    box(ctx, x + 18, 232 + (i % 2) * 18, 30, 40, C.leafHi, null, 0, 14);
+function shelf(ctx, p, x, y, w) {
+  box(ctx, x, y, w, 17, p.terra, p.ink);
+  box(ctx, x - 5, y - 5, w + 10, 9, p.terraHi, p.ink, 2);
+  line(ctx, [x + 5, y + 10, x + w - 5, y + 10], p.terraHi);
+}
+
+function dawn(ctx, p, rng) {
+  windows(ctx, p, rng, [183, 192, 181], 26, 329, 73, { x: 101, y: 112, r: 33 });
+  tiles(ctx, p, 462);
+  box(ctx, 0, 421, 616, 14, p.light, p.ink);
+  for (const x of [102, 514]) {
+    box(ctx, x, 395, 20, 158, p.terra, p.ink);
+    line(ctx, [x + 6, 419, x + 6, 540], p.terraHi);
   }
-  line(ctx, 0, 330, 616, 330, C.ink, 3);
-  ctx.fillStyle = C.water;
-  ctx.fillRect(0, 330, 616, 286);
-  line(ctx, 200, 344, 616, 344, C.glass, 3);
-  line(ctx, 240, 372, 616, 372, C.glass, 3);
-  box(ctx, 0, 340, 200, 276, C.terra, C.ink, 3);
-  for (let i = 0; i < 5; i += 1) line(ctx, 10, 360 + i * 52, 190, 360 + i * 52, C.terraHi, 3);
+  shelf(ctx, p, 80, 485, 470);
+  shelf(ctx, p, 65, 386, 501);
+  box(ctx, 136, 408, 344, 44, p.terraHi, p.ink, 3);
+  box(ctx, 263, 416, 85, 23, p.cream, p.ink, 3);
+  line(ctx, [280, 427, 331, 427], p.terra);
+  art.basket(ctx, p, { x: 27 + rng.range(-9, 9), y: 0, w: 105, h: 135 });
+  art.basket(ctx, p, { x: 281 + rng.range(-14, 14), y: -7, w: 98, h: 151 });
+  art.planter(ctx, p, { x: 3 + rng.range(0, 13), y: 429, w: 87, h: 136 });
+  art.crate(ctx, p, { x: 336 + rng.range(-12, 12), y: 494, w: 126, h: 68 });
+  art.crate(ctx, p, { x: 350 + rng.range(-8, 8), y: 451, w: 95, h: 45 });
+  for (let i = 0; i < 3; i++) art.clay(ctx, p, { x: 268 + rng.range(-4, 4), y: 447 - i * 7, w: 45, h: 37 }, 0);
+  art.planter(ctx, p, { x: 531 + rng.range(-8, 6), y: 468, w: 83, h: 119, tone: rng.pick([p.leafHi, p.leaf]) });
+  art.reeds(ctx, p, { x: 156, y: 236, w: 50 + rng.range(-7, 7), h: 87 });
 }
 
-function palette(light, seed, suffix) {
+function noon(ctx, p, rng) {
+  windows(ctx, p, rng, [128, 293, 135], 17, 369, 64, { x: 222, y: 113, r: 39 });
+  tiles(ctx, p, 520);
+  for (const x of [114, 542]) {
+    box(ctx, x, 115, 18, 445, p.glass, p.ink);
+    line(ctx, [x + 6, 126, x + 6, 550], p.leafHi);
+  }
+  for (const y of [255, 407, 515]) shelf(ctx, p, 107, y, 461);
+  art.lantern(ctx, p, { x: 292, y: 132 });
+  art.planter(ctx, p, { x: 375 + rng.range(-9, 8), y: 124, w: 117, h: 126 });
+  art.planter(ctx, p, { x: 222 + rng.range(-8, 7), y: 171, w: 62, h: 79 });
+  art.planter(ctx, p, { x: 271 + rng.range(-9, 7), y: 293, w: 105, h: 106, tone: rng.pick([p.leafHi, p.leaf]) });
+  art.planter(ctx, p, { x: 477 + rng.range(-7, 7), y: 336, w: 65, h: 66 });
+  art.crate(ctx, p, { x: 145 + rng.range(-8, 12), y: 449, w: 121, h: 59 });
+  art.crate(ctx, p, { x: 454 + rng.range(-8, 10), y: 538, w: 106, h: 62 });
+  for (let i = 0; i < 4; i++) art.clay(ctx, p, { x: 290 + rng.range(-3, 3), y: 477 - 7 * i, w: 58, h: 35 }, 0);
+  art.reeds(ctx, p, { x: 13, y: 323, w: 77 + rng.range(-6, 6), h: 179 });
+  art.clay(ctx, p, { x: 20, y: 486, w: 63, h: 62 }, 0);
+  disc(ctx, 198, 572, 20, p.glass, p.ink);
+  disc(ctx, 198, 572, 9, p.shadow, p.ink);
+  line(ctx, [209, 588, 230, 596, 252, 592], p.glass);
+}
+
+function dusk(ctx, p, rng) {
+  windows(ctx, p, rng, [178, 194, 184], 28, 268, 68, { x: 355, y: 112, r: 40 });
+  tiles(ctx, p, 326);
+  box(ctx, 0, 303, 616, 18, p.light, p.ink);
+  oval(ctx, 304, 444, 268, 131, p.dim, p.ink, -0.07);
+  oval(ctx, 302, 437, 264, 128, p.shadow, p.ink, -0.07);
+  oval(ctx, 302, 437, 244, 110, p.water, p.ink, -0.07);
+  line(ctx, [94, 417, 129, 405, 151, 405], p.light);
+  line(ctx, [340, 359, 368, 355, 397, 356], p.light);
+  line(ctx, [378, 504, 409, 500, 443, 487], p.light);
+  art.lily(ctx, p, { x: 182 + rng.range(-10, 8), y: 420 + rng.range(-7, 8), w: 75, h: 58 }, 1);
+  art.lily(ctx, p, { x: 276 + rng.range(-9, 8), y: 365, w: 91, h: 56 }, 1);
+  art.reeds(ctx, p, { x: 2 + rng.range(0, 10), y: 320, w: 91, h: 176 });
+  art.reeds(ctx, p, { x: 522 + rng.range(-10, 9), y: 351, w: 92, h: 161 });
+  art.planter(ctx, p, { x: 378 + rng.range(-7, 11), y: 180, w: 83, h: 122 });
+  for (const [x, y, rx] of [[66, 522, 16], [219, 550, 20], [237, 565, 11], [558, 528, 13], [582, 548, 15]]) {
+    oval(ctx, x + rng.range(-7, 7), y, rx, 8, rng.pick([p.light, p.wall]), p.ink, -0.17);
+  }
+  art.frog(ctx, p, { x: 112, y: 315 });
+  for (const x of [476, 536]) box(ctx, x, 266, 10, 50, p.terra, p.ink);
+  shelf(ctx, p, 455, 266, 123);
+  box(ctx, 526, 180, 11, 75, p.terra, p.ink);
+  box(ctx, 477, 138, 108, 61, p.cream, p.ink, 4);
+  disc(ctx, 487, 167, 3, p.ink);
+  disc(ctx, 575, 167, 3, p.ink);
+  poly(ctx, [275, 555, 607, 543, 630, 616, 248, 616], p.terra, p.ink);
+  line(ctx, [264, 584, 616, 581], p.ink);
+  art.plank(ctx, p, { x: 268, y: 565, w: 84 }, 0);
+  art.plank(ctx, p, { x: 549, y: 561, w: 83 }, 0);
+}
+
+const prop = (id, draw, x, y, w, h, moves = false) => ({ id, draw, x, y, w, h, moves });
+const changes = [
+  [
+    prop('cool clay', art.clay, 67, 303, 92, 82),
+    prop('mirrored watering can', art.wateringCan, 184, 289, 162, 97),
+    prop('missing fern frond', art.fern, 413, 145, 157, 240),
+    prop('jar cork', art.jar, 347, 298, 62, 89),
+    prop('shifted stool', art.stool, 120, 471, 125, 108, true),
+  ],
+  [
+    prop('unstriped labels', art.seedTray, 117, 325, 138, 81),
+    prop('extinguished lantern', art.lanternFlame, 310, 185, 33, 50),
+    prop('flipped bracket', art.bracket, 493, 274, 76, 49),
+    prop('snail', art.snail, 143, 203, 76, 46),
+    prop('raised pot', art.raisedPot, 386, 301, 78, 212, true),
+    prop('shortened string', art.string, 42, 18, 41, 154),
+    prop('hand fork', art.handTool, 313, 534, 109, 57),
+  ],
+  [
+    prop('extra lily pad', art.lily, 398, 388, 108, 78),
+    prop('frog eye highlight', art.eyeLight, 179, 331, 24, 23),
+    prop('missing ripple', art.ripple, 249, 451, 119, 62),
+    prop('wider lamp glow', art.duskLamp, 10, 87, 108, 118),
+    prop('reversed deck plank', art.plank, 361, 552, 179, 49),
+    prop('shifted pebble', art.pebble, 103, 526, 90, 47, true),
+    prop('dragonfly colour', art.dragonfly, 226, 188, 106, 64),
+    prop('bench leg shadow', art.legShadow, 513, 304, 65, 32),
+    prop('reversed sign arrow', art.signArrow, 491, 146, 78, 43),
+  ],
+];
+
+export function place(index, seed) {
+  const palette = { ...COLOR, ...LIGHT[index] };
   return {
-    light,
-    die: (name) => makeDie(`${seed}:${suffix}:${name}`),
-    back: null,
+    ...PLACES[index], palette, props: changes[index],
+    background: (ctx) => [dawn, noon, dusk][index](ctx, palette, die(`${seed}:${index}`)),
   };
-}
-
-function build(meta, name, seed) {
-  const light = LIGHT[meta.light];
-  const pal = palette(light, seed, name);
-  pal.back = {
-    dawn: dawnBack,
-    noon: noonBack,
-    dusk: duskBack,
-  }[meta.light];
-
-  const d = pal.die('decor');
-  const jx = (b, amt = 16) => ({ ...b, x: b.x + Math.round(d.range(-amt, amt)) });
-  const prop = (kind, b, change = false) => ({ kind, box: b, change });
-
-  const decor = (list) => list;
-  let props = [];
-
-  if (name === 'dawn') {
-    props = decor([
-      prop('spray', jx({ x: 140, y: 18, w: 120, h: 122 })),
-      prop('spray', jx({ x: 430, y: 14, w: 130, h: 128 })),
-      prop('spray', jx({ x: 528, y: 196, w: 84, h: 92 })),
-      prop('trug', jx({ x: 12, y: 206, w: 104, h: 82 })),
-      prop('crate', jx({ x: 18, y: 468, w: 102, h: 102 })),
-      prop('trug', jx({ x: 132, y: 484, w: 118, h: 92 })),
-      prop('potRow', jx({ x: 262, y: 462, w: 122, h: 108 })),
-      prop('potCluster', jx({ x: 548, y: 468, w: 64, h: 96 })),
-      prop('potCluster', jx({ x: 296, y: 200, w: 66, h: 60 })),
-      prop('hanger', { x: 500, y: 300, w: 56, h: 104 }),
-      prop('spray', jx({ x: 244, y: 200, w: 96, h: 106 })),
-      prop('stack', jx({ x: 100, y: 196, w: 70, h: 96 })),
-    ]);
-    props.push(
-      prop('can', { x: 400, y: 282, w: 150, h: 148 }, true),
-      prop('fern', { x: 190, y: 250, w: 120, h: 180 }, true),
-      prop('stack', { x: 38, y: 280, w: 92, h: 150 }, true),
-      prop('jar', { x: 330, y: 320, w: 60, h: 110 }, true),
-      prop('stool', { x: 396, y: 470, w: 132, h: 100 }, true),
-    );
-  } else if (name === 'noon') {
-    props = decor([
-      prop('spray', jx({ x: 8, y: 12, w: 110, h: 116 })),
-      prop('spray', jx({ x: 470, y: 130, w: 92, h: 96 })),
-      prop('potRow', jx({ x: 40, y: 96, w: 150, h: 54 })),
-      prop('potRow', jx({ x: 240, y: 96, w: 150, h: 54 })),
-      prop('potRow', jx({ x: 440, y: 96, w: 160, h: 54 })),
-      prop('potCluster', jx({ x: 40, y: 232, w: 70, h: 58 })),
-      prop('potCluster', jx({ x: 150, y: 236, w: 70, h: 54 })),
-      prop('potCluster', jx({ x: 260, y: 232, w: 70, h: 58 })),
-      prop('potCluster', jx({ x: 340, y: 236, w: 62, h: 54 })),
-      prop('potCluster', jx({ x: 236, y: 382, w: 60, h: 48 })),
-      prop('potCluster', jx({ x: 510, y: 382, w: 60, h: 48 })),
-      prop('potCluster', jx({ x: 560, y: 386, w: 56, h: 44 })),
-      prop('crate', jx({ x: 26, y: 500, w: 112, h: 90 })),
-      prop('crate', jx({ x: 556, y: 498, w: 104, h: 92 })),
-      prop('potRow', jx({ x: 170, y: 504, w: 160, h: 96 })),
-    ]);
-    props.push(
-      prop('seedTray', { x: 36, y: 326, w: 170, h: 104 }, true),
-      prop('potUp', { x: 400, y: 190, w: 90, h: 240 }, true),
-      prop('lantern', { x: 520, y: 6, w: 80, h: 122 }, true),
-      prop('trowel', { x: 318, y: 330, w: 60, h: 100 }, true),
-      prop('bracket', { x: 236, y: 274, w: 64, h: 40 }, true),
-      prop('snail', { x: 236, y: 486, w: 70, h: 34 }, true),
-      prop('hanger', { x: 116, y: 150, w: 56, h: 112 }, true),
-    );
-  } else {
-    props = decor([
-      prop('reeds', jx({ x: 206, y: 178, w: 92, h: 152 })),
-      prop('reeds', jx({ x: 418, y: 182, w: 84, h: 148 })),
-      prop('spray', jx({ x: 288, y: 26, w: 120, h: 118 })),
-      prop('stones', jx({ x: 566, y: 402, w: 52, h: 56 })),
-      prop('stones', jx({ x: 236, y: 470, w: 52, h: 50 })),
-    ]);
-    props.push(
-      prop('lamp', { x: 8, y: 80, w: 260, h: 280 }, true),
-      prop('bench', { x: 10, y: 370, w: 170, h: 110 }, true),
-      prop('plank', { x: 16, y: 490, w: 172, h: 120 }, true),
-      prop('ripple', { x: 340, y: 340, w: 230, h: 90 }, true),
-      prop('pad', { x: 390, y: 470, w: 110, h: 80 }, true),
-      prop('frog', { x: 230, y: 410, w: 100, h: 70 }, true),
-      prop('pebble', { x: 250, y: 540, w: 110, h: 60 }, true),
-      prop('dragonfly', { x: 330, y: 196, w: 120, h: 110 }, true),
-      prop('sign', { x: 500, y: 150, w: 110, h: 150 }, true),
-    );
-  }
-
-  // Bigger changes first, so a small one always draws on top of a large neighbour.
-  const area = (p) => p.box.w * p.box.h;
-  const changes = props.filter((p) => p.change).sort((a, b) => area(b) - area(a));
-  const rest = props.filter((p) => !p.change);
-  const all = [...rest, ...changes];
-  all.forEach((p, i) => {
-    p.id = `${name}-${i}`;
-    p.draw = KIND[p.kind];
-  });
-  return { meta, name, pal, props: all };
-}
-
-export function buildRooms(seed) {
-  return PLACES.map((meta, i) => build(meta, ['dawn', 'noon', 'dusk'][i], seed));
 }

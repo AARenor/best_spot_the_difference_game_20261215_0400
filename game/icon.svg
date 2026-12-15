@@ -1,7 +1,8 @@
+<!-- Draws a tiny glazed conservatory pane with a leaf. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect x="2" y="2" width="60" height="60" rx="9" fill="#22333a"/>
-  <rect x="10" y="9" width="44" height="34" rx="4" fill="#cfe0e4" stroke="#f3ecdc" stroke-width="3"/>
-  <path d="M32 10v33M10 26h44" stroke="#f3ecdc" stroke-width="3"/>
-  <path d="M32 56c-9 0-14-5-13-12 8-1 13 3 13 7 0-4 5-8 13-7 1 7-4 12-13 12z" fill="#4f8f5a"/>
-  <path d="M32 50v5" stroke="#1b2830" stroke-width="2"/>
+  <path fill="#22333a" d="M0 0h64v64H0z"/>
+  <path fill="#cfe0e4" stroke="#2f6f6a" stroke-width="3" d="M10 54V29a22 22 0 0 1 44 0v25Z"/>
+  <path fill="none" stroke="#2f6f6a" stroke-width="3" d="M32 8v46M10 31h44"/>
+  <path fill="#8fc07a" stroke="#22333a" stroke-width="3" stroke-linejoin="round" d="M18 45Q19 22 46 19q2 25-28 26Z"/>
+  <path fill="none" stroke="#22333a" stroke-width="3" stroke-linecap="round" d="m17 48 19-17"/>
 </svg>
