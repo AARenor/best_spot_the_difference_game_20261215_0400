@@ -102,3 +102,9 @@ export function printEdge(ctx, w, h, room) {
   ctx.fillRect(0, 0, w, h);
   ctx.restore();
 }
+
+// Names the paper's tint in a single place, so both panels share one stock colour.
+// Returns the colour unchanged: callers pass it straight to the canvas.
+export function stockTint(colour) {
+  return colour;
+}
