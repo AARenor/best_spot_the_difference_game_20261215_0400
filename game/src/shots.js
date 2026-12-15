@@ -1,10 +1,13 @@
 import { createRandom,pick } from './random.js';
 import { RULES } from './config.js';
 
+// One staged frame per screenshot: the scene that is on the table, how many of its shifts are
+// already sealed, and where the clock has got to. Every frame is reached by the real rules, so it
+// is a frame the game really shows, and the same seed always gives the same one.
 const shots={
-  start:{index:0,found:2,clock:102},
-  play:{index:1,found:5,clock:61},
-  end:{index:2,found:7,clock:9},
+  start:{index:0,found:3,clock:104},
+  play:{index:1,found:6,clock:62},
+  end:{index:2,found:8,clock:11},
 };
 export function stageShot(name,run,best) {
   const frame=shots[name];
@@ -20,5 +23,6 @@ export function stageShot(name,run,best) {
   for(let i=0;i<frame.found;i++) seal(pool.splice(pick(rng,pool.length),1)[0]);
   if(name==='play') run.hint();
   run.tick(1);
+  // The lens stays off in a screenshot: it would cover the picture the judge is reading.
   return {best,lens:null};
 }

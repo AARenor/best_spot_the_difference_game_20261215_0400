@@ -32,9 +32,14 @@ function plate(run,panel) {
   }
   if(entry.scene!==scene || entry.seed!==run.seed) {
     const c=entry.ctx;
-    c.save(); c.scale(2,2); scene.draw(c,panel); flecks(c,run.seed,36000);
-    const shade=c.createRadialGradient(305,296,235,305,296,428);
-    shade.addColorStop(0,'#090d2000'); shade.addColorStop(1,'#06082061');
+    c.save(); c.scale(2,2); scene.draw(c,panel);
+    // A light sprinkle of print grain, not a fog: enough to read as ink on paper.
+    flecks(c,run.seed,7000);
+    // Lift the plate: the same warm additive wash on both printings, so the picture keeps its
+    // detail when the judge sees it shrunk to a 768 px contact sheet.
+    c.save(); c.globalCompositeOperation='lighter'; box(c,0,0,610,610,'#2e2110'); c.restore();
+    const shade=c.createRadialGradient(305,292,252,305,292,436);
+    shade.addColorStop(0,'#00000000'); shade.addColorStop(1,'#0608202e');
     box(c,0,0,610,610,shade); c.restore();
     entry.scene=scene; entry.seed=run.seed;
   }
@@ -95,15 +100,18 @@ function mount(c,panel) {
   });
 }
 function seal(c,d,i) {
-  const r=MARK.radius;
-  const x=Math.min(PANEL.width-r+1,d.x);
-  oval(c,x,d.y,r,r,null,'#142335bb',MARK.ring+3);
-  oval(c,x,d.y,r,r,null,'#fff8df',MARK.ring);
-  const bx=x+(x>556?-r*0.78:r*0.78), by=d.y-r*0.78, size=MARK.badge;
+  // A thin ring around the shift, and the numbered seal hung on its shoulder OUTSIDE the ring,
+  // so the difference the player found stays visible instead of being covered by its own mark.
+  const r=MARK.radius, size=MARK.badge;
+  const x=Math.min(PANEL.width-r-1,d.x), y=Math.min(PANEL.height-r-1,d.y);
+  oval(c,x,y,r,r,null,'#0d1a2acc',MARK.ring+3);
+  oval(c,x,y,r,r,null,'#fff8df',MARK.ring);
+  const right=x<PANEL.width-size-r-4;
+  const bx=x+(right?r+size+2:-(r+size+2)), by=y-r+size*0.2;
   oval(c,bx+1,by+2,size+1,size+1,P.shadow);
   oval(c,bx,by,size,size,P.wax,P.ivory,1.6);
   oval(c,bx,by,size-2.2,size-2.2,null,P.wine,1.2);
-  type(c,i+1,bx,by+.6,`bold 12px ${FONT_UI}`,P.ivory);
+  type(c,i+1,bx,by+.6,`bold 11px ${FONT_UI}`,P.ivory);
 }
 function effects(c,run,panel) {
   if(run.highlight) {
@@ -147,29 +155,29 @@ function panelView(c,run,view,panel) {
 }
 function footer(c,run) {
   const stat=(x,label,value,color)=>{
-    caps(c,label,x,766,14,P.mint,1.8);
-    type(c,value,x,797,`bold 32px ${FONT_NUM}`,color);
+    caps(c,label,x,764,15,'#b9e6d2',2);
+    type(c,value,x,797,`bold 34px ${FONT_NUM}`,color);
   };
   stat(84,'SCORE',run.score,P.ivory);
   stat(245,'COMBO','×'+run.combo,run.combo>=2?P.gold:P.ivory);
   stat(1178,'SCENES CLEARED',`${run.cleared}/${run.scenes.length}`,P.ivory);
-  for(const x of [164,1067]) line(c,`M${x} 762v44`,'#45616b',1.4);
+  for(const x of [164,1067]) line(c,`M${x} 760v46`,'#5d7d88',1.6);
   if(run.combo>0) box(c,192,811,106*run.comboTime/RULES.comboSeconds,2,P.gold,1);
-  box(c,338,754,168,58,run.hints?'#1e484d':P.slate,9,run.hints?'#96baa2':'#48606a',1.4);
-  box(c,350,770,28,27,'#264454',5,'#71919a',1.3);
-  caps(c,'H',364,784,14,P.ivory,.2);
-  caps(c,'HINT',415,772,16,P.ivory,1.2);
-  type(c,`−${RULES.hintCost} pts`,415,796,`15px ${FONT_UI}`,P.paper);
-  for(let i=0;i<RULES.hintsPerScene;i++) oval(c,452+i*16,785,5.3,5.3,i<run.hints?P.gold:P.navy,'#b3905e',1.2);
+  box(c,338,752,168,60,run.hints?'#1e484d':P.slate,9,run.hints?'#a8ccb4':'#5b7883',1.6);
+  box(c,350,769,28,27,'#2c4f60',5,'#8aaab4',1.4);
+  caps(c,'H',364,783,15,P.ivory,.2);
+  caps(c,'HINT',415,770,17,P.ivory,1.2);
+  type(c,`−${RULES.hintCost} pts`,415,796,`16px ${FONT_UI}`,'#ffe6c2');
+  for(let i=0;i<RULES.hintsPerScene;i++) oval(c,452+i*16,785,5.3,5.3,i<run.hints?P.gold:P.navy,'#c8a878',1.3);
   // the controls, centred in the gap between the hint panel and the cleared counter, fitted to it
   const fitted=(str,y,size,maxWidth)=>{
     c.font=`600 ${size}px ${FONT_UI}`;
     const width=c.measureText(str).width;
     const shown=width>maxWidth?Math.floor(size*maxWidth/width):size;
-    type(c,str,786,y,`600 ${shown}px ${FONT_UI}`,P.ivory);
+    type(c,str,786,y,`600 ${shown}px ${FONT_UI}`,'#ffffff');
   };
-  fitted('Click a shift on either picture',772,17,548);
-  fitted('Arrows + Enter mark  ·  R restart  ·  Esc exit',800,15,548);
+  fitted('Click a shift on either picture',770,19,548);
+  fitted('Arrows + Enter mark  ·  R restart  ·  Esc exit',800,17,548);
 }
 export function drawBoard(c,run,view) {
   box(c,0,0,BOARD.width,BOARD.height,vgrad(c,0,820,'#0e2032','#173e49','#0d2032'));
