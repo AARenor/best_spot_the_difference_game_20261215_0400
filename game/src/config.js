@@ -4,7 +4,7 @@ export const BOARD = { width: 1280, height: 820 };
 // at a 768 px contact sheet.
 export const PANEL = { width: 628, height: 628, top: 102, left: 6, gap: 12 };
 export const LABEL = { top: 76 };
-export const MARK = { radius: 26, ring: 2.8, badge: 10 };
+export const MARK = { radius: 27, ring: 3.2, badge: 10.5 };
 export const HIT_RADIUS = 48;
 export const RULES = {
   clock: 120, sceneBonus: 12, wrongCost: 3, hintCost: 10, hintsPerScene: 3,
