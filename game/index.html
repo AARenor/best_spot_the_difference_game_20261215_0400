@@ -6,31 +6,19 @@
   <title>Glasshouse Nine</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <style>
-    html, body { height: 100%; margin: 0; overflow: hidden; background: #22333a; }
+    html, body { height: 100%; margin: 0; background: #22333a; overflow: hidden; }
     body { display: grid; place-items: center; }
-    canvas {
-      display: block;
-      width: min(1280px, 100vw, 156.09756vh);
-      width: min(1280px, 100vw, 156.09756dvh);
-      height: auto;
-      aspect-ratio: 1280 / 820;
-      cursor: crosshair;
-      touch-action: manipulation;
-    }
+    canvas { display: block; width: min(1280px, 100vw, 156.09756vh); height: auto;
+      aspect-ratio: 1280 / 820; cursor: crosshair; touch-action: manipulation; }
     canvas:focus-visible { outline: 3px solid #f2c14e; outline-offset: -3px; }
-    .sr {
-      position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
-      overflow: hidden; clip-path: inset(50%); white-space: nowrap;
-    }
   </style>
   <noscript>Glasshouse Nine needs JavaScript and canvas.</noscript>
 </head>
 <body>
   <canvas id="board" width="1280" height="820" tabindex="0"
-    aria-label="Glasshouse Nine, a spot the difference game. Arrow keys aim, Enter marks, H hints, M mutes, R restarts.">
+    aria-label="Glasshouse Nine, a spot the difference game. Arrow keys aim, Enter marks, H hint, M mute, R restart.">
     Glasshouse Nine needs a browser with canvas support.
   </canvas>
-  <div id="status" class="sr" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./src/main.js"></script>
+  <script type="module" src="./src/boot.js"></script>
 </body>
 </html>
