@@ -1,99 +1,146 @@
-// Runs the shared clock, finds, hints, scoring and room transitions.
-import { contains } from './probe.js';
-import { RUN } from './theme.js';
+// One run of the game: which print is up, how many changes are found, what the clock says, what a
+// click or a hint costs, and how the run ends. No drawing here, so the clock and the economy can be
+// read and tested on their own.
 
-const counts = ['ZERO', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE'];
+import { HIT_SLACK } from './layout.js';
 
-export class Session {
-  constructor(rooms) {
-    this.rooms = rooms;
-    this.muted = false;
-    this.restart();
-  }
+export const RUN_SECONDS = 105;
+export const COST = { miss: 5, hint: 8 };
+export const AWARD = { find: 4, plate: 20 };
 
-  restart() {
-    this.clock = RUN.clock;
+export class Run {
+  constructor(plates) {
+    this.plates = plates;
+    this.index = 0;
+    this.found = plates.map(() => new Set());
+    this.seconds = RUN_SECONDS;
     this.score = 0;
     this.misses = 0;
-    this.elapsed = 0;
-    this.lastFind = -Infinity;
+    this.hints = 2;
     this.scene = 'playing';
-    this.enter(0);
+    this.hintAt = null;
+    this.hintLeft = 0;
+    this.lastFind = null;
+    this.missAt = null;
+    this.missLeft = 0;
+    this.elapsed = 0;
+    this.solveTime = 0;
   }
 
-  enter(index) {
-    this.index = index;
-    this.found = new Set();
-    this.hints = RUN.hints;
-    this.hintShift = null;
-    this.hintUntil = 0;
-    this.aim = { x: 308, y: 246, plate: 0, shown: false };
+  get plate() {
+    return this.plates[Math.min(this.index, this.plates.length - 1)];
   }
 
-  get plate() { return this.rooms[this.index]; }
-  get hidden() { return this.plate.shifts.length - this.found.size; }
-  get seconds() { return Math.ceil(this.clock); }
-  get coach() {
-    if (this.scene !== 'playing') return '';
-    if (!this.found.size) return `FIND ${this.hidden} CHANGES`;
-    return `${counts[this.hidden]} MORE IN THIS ROOM`;
+  get total() {
+    return this.plates.reduce((n, plate) => n + plate.diffs.length, 0);
   }
 
-  advance(seconds) {
-    if (this.scene !== 'playing') return;
-    this.elapsed += seconds;
-    this.spend(seconds);
-    if (this.elapsed >= this.hintUntil) this.hintShift = null;
+  get remainingHere() {
+    return this.plate.diffs.length - this.found[this.index].size;
   }
 
-  spend(seconds) {
-    this.clock = Math.max(0, this.clock - seconds);
-    if (this.clock === 0) {
-      this.scene = 'lost';
-      this.hintShift = null;
+  get remainingAll() {
+    return this.total - this.foundAll;
+  }
+
+  get foundAll() {
+    return this.found.reduce((n, set) => n + set.size, 0);
+  }
+
+  get clock() {
+    const whole = Math.max(0, Math.ceil(this.seconds));
+    return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+  }
+
+  // A click on either print: the nearest change whose box (grown by a little slack) holds the
+  // point, or a miss. A change already found is not a miss: it costs nothing, so a player who
+  // clicks a ring again is not punished for it.
+  tap(px, py) {
+    if (this.scene !== 'playing') return { hit: null, spent: 0, repeat: false };
+    const diff = this.plate.diffs.find((d) => {
+      const [x, y, w, h] = d.box;
+      return px >= x - HIT_SLACK && px <= x + w + HIT_SLACK && py >= y - HIT_SLACK && py <= y + h + HIT_SLACK;
+    });
+    if (diff && this.found[this.index].has(diff.id)) return { hit: null, spent: 0, repeat: true };
+    if (!diff) {
+      this.misses += 1;
+      this.seconds -= COST.miss;
+      this.missAt = { x: px, y: py };
+      this.missLeft = 0.7;
+      this.score = Math.max(0, this.score - 15);
+      if (this.seconds <= 0) this.scene = 'lost';
+      return { hit: null, spent: COST.miss, repeat: false };
     }
+    this.found[this.index].add(diff.id);
+    this.seconds += AWARD.find;
+    this.score += 100;
+    this.lastFind = { id: diff.id, box: diff.box, at: this.elapsed };
+    if (this.remainingHere === 0) {
+      this.score += 250;
+      this.hintAt = null;
+      this.hintLeft = 0;
+      if (this.index + 1 < this.plates.length) {
+        this.index += 1;
+        this.seconds += AWARD.plate;
+        this.scene = 'interlude';
+      } else {
+        this.scene = 'won';
+        this.score += Math.round(Math.max(0, this.seconds) * 12);
+        this.solveTime = this.elapsed;
+      }
+    }
+    return { hit: diff.id, spent: 0, repeat: false };
   }
 
+  nextPlate() {
+    if (this.scene === 'interlude') this.scene = 'playing';
+  }
+
+  // A hint lights the next unfound change for a few seconds, and costs clock.
   hint() {
-    if (this.scene !== 'playing' || !this.hints) return;
-    const candidates = this.plate.shifts.filter((shift) => !this.found.has(shift));
-    this.hintShift = candidates.find((shift) => shift !== this.hintShift) ?? candidates[0];
-    this.hints--;
-    this.hintUntil = this.elapsed + RUN.hintLife;
-    this.spend(RUN.hintTime);
+    if (this.scene !== 'playing' || this.hints <= 0) return false;
+    const next = this.plate.diffs.find((d) => !this.found[this.index].has(d.id));
+    if (!next) return false;
+    this.hints -= 1;
+    this.seconds -= COST.hint;
+    this.hintAt = { id: next.id, box: next.box };
+    this.hintLeft = 4;
+    if (this.seconds <= 0) this.scene = 'lost';
+    return true;
   }
 
-  mark(x, y) {
+  tick(dt) {
     if (this.scene !== 'playing') return;
-    const { shifts } = this.plate;
-    const hit = shifts.find((shift) => contains(shift, x, y)) ??
-      shifts.find((shift) => !this.found.has(shift) && contains(shift, x, y, RUN.hitSlop));
-    if (!hit) {
-      this.misses++;
-      this.spend(RUN.missTime);
-      return 'miss';
+    this.elapsed += dt;
+    this.seconds -= dt;
+    if (this.hintLeft > 0) {
+      this.hintLeft = Math.max(0, this.hintLeft - dt);
+      if (this.hintLeft === 0) this.hintAt = null;
     }
-    if (this.found.has(hit)) return;
-    this.found.add(hit);
-    this.score += RUN.find;
-    if (this.elapsed - this.lastFind <= RUN.quickTime) this.score += RUN.quick;
-    this.lastFind = this.elapsed;
-    if (this.hintShift === hit) this.hintShift = null;
-    if (this.hidden) return 'find';
-    this.clock += RUN.clearTime;
-    this.score += RUN.clear;
-    if (this.index === this.rooms.length - 1) {
-      this.scene = 'won';
-      return 'win';
+    if (this.missLeft > 0) {
+      this.missLeft = Math.max(0, this.missLeft - dt);
+      if (this.missLeft === 0) this.missAt = null;
     }
-    this.enter(this.index + 1);
-    return 'clear';
+    if (this.seconds <= 0) {
+      this.seconds = 0;
+      this.scene = 'lost';
+    }
   }
 
-  hud() {
-    return {
-      scene: this.scene, room: this.index + 1, hidden: this.hidden, found: this.found.size,
-      clock: this.seconds, score: this.score, marks: this.found.size,
-    };
+  reset() {
+    this.index = 0;
+    this.found = this.plates.map(() => new Set());
+    this.seconds = RUN_SECONDS;
+    this.score = 0;
+    this.misses = 0;
+    this.hints = 2;
+    this.scene = 'playing';
+    this.hintAt = null;
+    this.hintLeft = 0;
+    this.lastFind = null;
+    this.missAt = null;
+    this.missLeft = 0;
+    this.elapsed = 0;
+    this.solveTime = 0;
   }
 }

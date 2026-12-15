@@ -1,43 +1,43 @@
-// Plays brief, optional Web Audio notes after a trusted user gesture.
-const melodies = {
-  find: [660, 840], miss: [170], clear: [440, 554, 660], win: [523, 659, 784, 1047],
-};
+// The game's few sounds, made in the browser from one oscillator: a small bell on a find, a dull
+// knock on a miss, a rising pair when a print is cleared, and a low chord at the close.
 
-export function audio() {
-  let context;
-  let output;
+export function sound(output) {
+  if (!output) return { find() {}, miss() {}, clear() {}, end() {}, hint() {}, toggle() {} };
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state === 'suspended') ctx.resume();
+  const play = (freq, start, length, gain, type = 'sine', glide = 0) => {
+    const osc = ctx.createOscillator();
+    const amp = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
+    if (glide) osc.frequency.exponentialRampToValueAtTime(freq * glide, ctx.currentTime + start + length);
+    amp.gain.setValueAtTime(0.0001, ctx.currentTime + start);
+    amp.gain.exponentialRampToValueAtTime(gain, ctx.currentTime + start + 0.012);
+    amp.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + start + length);
+    osc.connect(amp).connect(ctx.destination);
+    osc.start(ctx.currentTime + start);
+    osc.stop(ctx.currentTime + start + length + 0.02);
+  };
   return {
-    enable(muted) {
-      if (muted) return;
-      try {
-        if (!context) {
-          context = new AudioContext();
-          output = context.createGain();
-          output.connect(context.destination);
-        }
-        if (context.state === 'suspended') context.resume().catch(() => {});
-      } catch { /* The board does not rely on sound. */ }
+    find() {
+      play(880, 0, 0.18, 0.10);
+      play(1320, 0.045, 0.22, 0.06);
     },
-    mute(muted) {
-      if (output) output.gain.value = muted ? 0 : 1;
+    miss() {
+      play(150, 0, 0.16, 0.09, 'triangle', 0.7);
     },
-    play(event, muted) {
-      if (muted || !context || !output || !melodies[event]) return;
-      try {
-        const now = context.currentTime;
-        for (const [i, hz] of melodies[event].entries()) {
-          const time = now + i * 0.075;
-          const tone = context.createOscillator();
-          const gain = context.createGain();
-          tone.frequency.value = hz;
-          gain.gain.setValueAtTime(0, time);
-          gain.gain.linearRampToValueAtTime(0.075, time + 0.015);
-          gain.gain.linearRampToValueAtTime(0, time + 0.12);
-          tone.connect(gain).connect(output);
-          tone.start(time);
-          tone.stop(time + 0.12);
-        }
-      } catch { /* Audio may be disabled by the browser or device. */ }
+    hint() {
+      play(660, 0, 0.12, 0.06, 'sine');
+      play(990, 0.08, 0.16, 0.05, 'sine');
     },
+    clear() {
+      play(523, 0, 0.16, 0.09);
+      play(784, 0.1, 0.22, 0.08);
+    },
+    end() {
+      play(392, 0, 0.5, 0.08, 'sine');
+      play(262, 0.12, 0.7, 0.07, 'sine');
+    },
+    toggle() {},
   };
 }
