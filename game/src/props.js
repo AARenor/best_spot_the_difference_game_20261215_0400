@@ -172,7 +172,7 @@ export function noticeBoard(ctx, x, y, w, h, slips) {
     const row = Math.floor(index / 3);
     const sx = x + 14 + col * (w - 28) / 3;
     const sy = y + 16 + row * 46;
-    sheet(ctx, sx, sy, 58, 40, (index % 2 === 0 ? -0.04 : 0.05), index % 4 === 0 ? '#efe0bb' : PALETTE.paper);
+    sheet(ctx, sx, sy, 58, 40, index % 2 === 0 ? -0.04 : 0.05, index % 4 === 0 ? '#efe0bb' : PALETTE.paper);
     writing(ctx, sx + 8, sy + 12, 40, 3, '#6a5a44', 0.7);
     ctx.fillStyle = PALETTE.seal;
     ctx.beginPath();

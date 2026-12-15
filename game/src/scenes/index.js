@@ -4,7 +4,5 @@ import { scene as sortingRoom } from './sorting-room.js';
 import { scene as stampCounter } from './stamp-counter.js';
 import { scene as harbourWindowScene } from './harbour-window.js';
 
-/** The run's scenes, easiest first: six, then eight, then ten shifts to catch. */
+/** The run's scenes, easiest first: six, then nine, then ten shifts to catch. */
 export const scenes = [sortingRoom, stampCounter, harbourWindowScene];
-
-export const harbourWindow = { scenes };
