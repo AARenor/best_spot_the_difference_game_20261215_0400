@@ -45,7 +45,7 @@ export function createRun(scenes, options={}) {
     run.found.push(d); run.caught++; run.combo++;
     run.longest=Math.max(run.longest,run.combo); run.comboTime=R.comboSeconds;
     const points=R.findPoints+(run.combo-1)*R.comboPoints;
-    run.score+=points; run.burst={d,points,time:run.time};
+    run.score+=points; run.burst={d,points,time:run.time,panel};
     if(run.highlight===d) { run.highlight=null; run.hintTime=0; }
     if(run.remaining()) return EVENT.FIND;
     run.score+=R.scenePoints; run.clock+=R.sceneBonus; run.cleared++;

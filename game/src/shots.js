@@ -21,7 +21,9 @@ export function stageShot(name,run,best) {
     run.tick(RULES.shiftSeconds);
   }
   const pool=run.scene().differences.slice();
-  run.tick(run.clock-frame.clock-1.9);
+  // Aim the clock at the frame's time after every tick still to come: the seals below each advance
+  // the clock, so their time is taken out first and the frame lands where it says it does.
+  run.tick(run.clock-frame.clock-(frame.found-1)*1.3-0.67);
   // All but the last are older finds; the last one is landed a moment ago so it still glows.
   for(let i=0;i<frame.found-1;i++) seal(pool.splice(pick(rng,pool.length),1)[0]);
   const last=pool.splice(pick(rng,pool.length),1)[0];

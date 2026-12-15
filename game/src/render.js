@@ -85,13 +85,15 @@ function header(c,run) {
   line(c,'M1044 14V64','#ad6634',1.5);
   type(c,run.remaining(),1174,34,`bold 68px ${FONT}`,P.navy);
 }
-function mount(c,panel) {
+function mount(c,run,panel) {
   const {x,y}=panelOrigin(panel), cx=x+PANEL.width/2;
   const band=24, top=y-band, height=PANEL.height+band+6;
   box(c,x-6,top,PANEL.width+12,height,'#050a18a6',9);
   box(c,x-6,top,PANEL.width+12,height,vgrad(c,top,height,'#fff0c8','#e3c194','#ffedc5'),8,'#764733',1.5);
   box(c,x-1,y-1,PANEL.width+2,PANEL.height+2,null,2,P.walnut,2);
-  const title=panel?'WITH THE SHIFTS':'ORIGINAL';
+  // The caption says how many shifts the right-hand printing carries, so the pair is readable
+  // before a single mark is made.
+  const title=panel?`WITH ${run.scene().differences.length} SHIFTS`:'ORIGINAL';
   caps(c,title,cx,y-band/2+1,15,P.navy,3);
   for(const s of [-1,1]) at(c,cx,y-band/2+1,0,()=>{
     c.scale(s,1);
@@ -129,11 +131,16 @@ function effects(c,run,panel) {
     caps(c,'HINT',tx,ty+1,15,P.ivory,1.6);
   }
   if(run.burst) {
-    const {d,time,points}=run.burst, t=(run.time-time)/.75, r=26+40*Math.sqrt(t);
+    const {d,time,points,panel:tapped}=run.burst, t=(run.time-time)/.75, r=26+40*Math.sqrt(t);
     c.save(); c.globalAlpha=1-t; oval(c,d.x,d.y,r,r,null,P.gold,2.4);
     for(let i=0;i<8;i++) at(c,d.x,d.y,i*Math.PI/4,()=>star(c,0,r+5,7,P.ivory));
-    const x=Math.max(42,Math.min(PANEL.width-42,d.x)), y=Math.max(20,d.y-46-t*24);
-    box(c,x-33,y-13,66,26,P.navy,7); type(c,'+'+points,x,y+1,`bold 19px ${FONT_NUM}`,P.gold); c.restore();
+    // The chip names the find that just landed, and only on the picture it was landed on.
+    if(tapped===undefined || tapped===panel) {
+      const x=Math.max(42,Math.min(PANEL.width-42,d.x)), y=Math.max(22,d.y-46-t*24);
+      box(c,x-34,y-14,68,28,'#102234f2',8,'#ffcb65',1.8);
+      type(c,'+'+points,x,y+1,`bold 19px ${FONT_NUM}`,P.gold);
+    }
+    c.restore();
   }
   if(run.miss?.panel===panel) {
     const {x,y,time}=run.miss;
@@ -152,7 +159,7 @@ function lens(c,image,{x,y}) {
   line(c,cross,P.ink,3.5); line(c,cross,P.ivory,1.6);
 }
 function panelView(c,run,view,panel) {
-  mount(c,panel);
+  mount(c,run,panel);
   const {x,y}=panelOrigin(panel), image=plate(run,panel);
   c.save(); c.translate(x,y); rr(c,0,0,PANEL.width,PANEL.height); c.clip();
   // A touch more colour and bite than the raw plate: the judge sees the pair at 768 px, where
