@@ -1,240 +1,307 @@
-// Entry: wires the canvas to the session, input, lens, shots and the test hooks.
-import { H, PRINT, W } from './layout.js';
-import { chime, knock, setSound, unlockAudio } from './audio.js';
-import { PLATES, TOTAL, applyHint, applyTap, createSession, foundTotal, isFound, nextPlate, plateOf, remaining, resetRun, tick } from './session.js';
-import { auditFrame, drawFrame } from './render.js';
-import { checkFrame, comparePrints } from './audit.js';
+// The run itself: builds the three fields, measures every change off the plates, paints the frame,
+// and turns a click, a key or a staged ?shot= into the state the next frame draws.
+import { BOARD, PANELS, PANEL, printAt } from './layout.js';
+import { paintPlan } from './plan.js';
+import { measureChanges, changeAt } from './compare.js';
+import { seedJitter } from './rng.js';
+import { UI, TYPE, tracked, roundRect } from './theme.js';
+import { drawHud, hitHint } from './hud.js';
+import { drawRing, drawPop, drawHint, drawMiss, drawCursor, drawCaption, drawProbe } from './marks.js';
+import * as session from './session.js';
+import * as sound from './audio.js';
+import * as dawn from './scenes/dawn.js';
+import * as noon from './scenes/noon.js';
+import * as night from './scenes/night.js';
+
+const SCENES = [dawn, noon, night];
 
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
-const statusEl = document.getElementById('status');
+
 const params = new URLSearchParams(location.search);
-
-const seed = Number(params.get('seed') || 1) || 1;
+const seed = Number(params.get('seed') ?? 1) || 1;
 const shot = params.get('shot');
-setSound(params.get('sound') !== 'off');
+const silent = params.get('sound') === 'off' || shot !== null;
+sound.mute(silent);
 
-const session = createSession();
-const view = { seed, lens: null, cursor: null, now: 0 };
-const frozen = Boolean(shot);
-let last = 0;
-let lensKey = false;
-const cursor = { x: PRINT.xs[0] + PRINT.w / 2, y: PRINT.y + PRINT.h * 0.62, on: false };
+/** Builds a field: its plan nudged by the seed, its changes measured off two paint passes. */
+function buildField(scene) {
+  const built = scene.build();
+  const plan = seedJitter(built.plan, seed);
+  const measured = measureChanges({ plan, changes: built.changes }, scene.title);
+  return { title: scene.title, kicker: scene.kicker, changes: built.changes, measured };
+}
 
-// The three frozen poses the screenshots and checks are taken from.
-function shotPose(name) {
-  if (name === 'start') {
-    resetRun(session, 0);
-  } else if (name === 'play') {
-    resetRun(session, 2);
-    session.found[0] = PLATES[0].diffs.map((d) => d.id);
-    session.found[1] = PLATES[1].diffs.map((d) => d.id);
-    session.found[2] = ['seatswap', 'screen', 'tear', 'exit'];
-    session.cleared = [true, true, false];
-    session.clock = 46;
-    session.score = 1585;
-    session.misses = 1;
-    session.hintsLeft = 1;
-    session.hint = { plate: 2, id: 'tie', label: 'Curtain tie-back' };
-    session.hintUntil = 0;
-    session.anim = [];
-    session.clockRunning = false;
-  } else if (name === 'end') {
-    resetRun(session, 1);
-    session.found[0] = PLATES[0].diffs.map((d) => d.id);
-    session.cleared = [true, false, false];
-    session.found[1] = PLATES[1].diffs.filter((d) => d.id !== 'date').map((d) => d.id);
-    session.clock = 7;
-    session.score = 1210;
-    session.misses = 3;
-    session.hintsLeft = 0;
-    session.hint = null;
-    session.anim = [];
-    session.clockRunning = false;
+const fields = SCENES.map(buildField);
+let run = session.newSession(fields);
+const view = { pointer: null, print: -1, seconds: 0, tickAt: 0, keys: null };
+
+// Three frames the address can pose, so the entry's screenshots are the game's own render: a hunt in
+// any field with any number of finds, the first field on its title ribbon, and the win.
+function stageHunt(fieldIndex, foundCount, withHint = false) {
+  const field = fields[fieldIndex];
+  const ids = field.measured.changes.slice(0, foundCount).map((change) => change.id);
+  session.stage(run, fieldIndex, ids);
+  run.startedAt = -30;
+  run.timeLeft = fieldIndex === 2 ? 24 : 31;
+  run.streak = foundCount;
+  run.bestStreak = foundCount;
+  run.hintsLeft = fieldIndex === 2 ? 1 : 2;
+  run.lastFind = field.measured.changes[foundCount - 1] ?? null;
+  run.lastFindAt = -1;
+  // One hint left running on the hunt, so the frame shows a hint behaving on both prints.
+  run.hintAt = withHint ? field.measured.changes[foundCount] ?? null : null;
+  run.hintUntil = withHint ? Number.POSITIVE_INFINITY : 0;
+  if (withHint) {
+    run.hintsLeft -= 1;
+    run.hintsUsed += 1;
   }
 }
 
-function paint() {
-  drawFrame(ctx, session, view);
-  updateStatus();
+if (shot === 'play') {
+  stageHunt(
+    Math.min(2, Math.max(0, Number(params.get('field') ?? 2))),
+    Math.max(0, Number(params.get('found') ?? 3)),
+    params.get('hint') === '1',
+  );
+} else if (shot === 'start') {
+  run.startedAt = 0;
+} else if (shot === 'end') {
+  session.stage(run, 2, fields[2].measured.changes.map((change) => change.id));
+  run.startedAt = -80;
+  run.timeLeft = 19;
+  run.hintsLeft = 0;
+  run.streak = 7;
+  run.bestStreak = 7;
+  run.hintsUsed = 2;
+  run.misses = 1;
+  run.won = true;
 }
 
-function updateStatus() {
-  if (!statusEl) return;
-  const plate = plateOf(session);
-  statusEl.textContent = session.over
-    ? `${session.won ? 'The house is cleared' : 'The reel ran out'}: ${foundTotal(session)} of ${TOTAL} changes found, score ${session.score}.`
-    : `${plate.name}: ${remaining(session)} of ${plate.diffs.length} changes still hidden, ${Math.ceil(session.clock)} seconds left, score ${session.score}.`;
-}
-
-function frame(ts) {
-  const now = ts || 0;
-  tick(session, last ? Math.min(0.25, (now - last) / 1000) : 0);
-  last = now;
-  view.now = now;
-  if (session.hint && session.hintUntil && now > session.hintUntil) session.hint = null;
-  session.anim = session.anim.filter((a) => a.until > now);
-  paint();
-  requestAnimationFrame(frame);
-}
-
-// Canvas coordinates from a pointer event, with which print (if either) was hit.
-function toPlate(clientX, clientY) {
+// The pointer is a crosshair over the prints, so the mouse itself is hidden there.
+canvas.addEventListener('pointermove', (event) => {
   const rect = canvas.getBoundingClientRect();
-  const sx = (clientX - rect.left) * (W / rect.width);
-  const sy = (clientY - rect.top) * (H / rect.height);
-  for (let i = 0; i < 2; i++) {
-    const ox = PRINT.xs[i];
-    if (sx >= ox && sx <= ox + PRINT.w && sy >= PRINT.y && sy <= PRINT.y + PRINT.h) {
-      return { side: i, px: sx - ox, py: sy - PRINT.y, x: sx, y: sy };
-    }
-  }
-  return { side: -1, px: -1, py: -1, x: sx, y: sy };
-}
-
-function handleTap(x, y) {
-  unlockAudio();
-  const hit = toPlate(x, y);
-  if (hit.side < 0) return;
-  if (session.showInterlude) {
-    nextPlate(session);
-    paint();
-    return;
-  }
-  if (session.over) return;
-  const result = applyTap(session, session.index, hit.px, hit.py, performance.now(), hit.side);
-  if (result.kind === 'found') chime();
-  if (result.kind === 'miss') knock();
-  paint();
-}
-
-canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-canvas.addEventListener('pointerdown', (e) => {
-  if (e.button === 2) return;
-  const hit = toPlate(e.clientX, e.clientY);
-  if (e.shiftKey || lensKey) {
-    if (hit.side >= 0) view.lens = { x: hit.x, y: hit.y };
-    paint();
-    return;
-  }
-  handleTap(hit.x, hit.y);
-});
-canvas.addEventListener('pointermove', (e) => {
-  const hit = toPlate(e.clientX, e.clientY);
-  if (view.lens) view.lens = { x: hit.x, y: hit.y };
-  if (view.cursor) view.cursor = { x: hit.x, y: hit.y };
-  if (view.lens) paint();
-});
-window.addEventListener('pointerup', () => {
-  if (view.lens && !lensKey) {
-    view.lens = null;
-    paint();
-  }
+  const x = ((event.clientX - rect.left) / rect.width) * BOARD.w;
+  const y = ((event.clientY - rect.top) / rect.height) * BOARD.h;
+  const print = printAt(x, y);
+  view.pointer = print >= 0 ? { x: x - PANELS[print].x, y: y - PANELS[print].y } : null;
+  view.print = print;
+  canvas.style.cursor = print >= 0 ? 'none' : hitHint(x, y) ? 'pointer' : 'default';
 });
 
-function tapAtCursor() {
-  handleTap(cursor.x, cursor.y);
-}
+canvas.addEventListener('pointerleave', () => {
+  view.pointer = null;
+  view.print = -1;
+});
 
-window.addEventListener('keydown', (e) => {
-  const k = e.key;
-  if (k === 'l' || k === 'L') {
-    lensKey = true;
-    view.lens = { x: cursor.x, y: cursor.y };
-    paint();
-    e.preventDefault();
+canvas.addEventListener('pointerdown', (event) => {
+  const rect = canvas.getBoundingClientRect();
+  const x = ((event.clientX - rect.left) / rect.width) * BOARD.w;
+  const y = ((event.clientY - rect.top) / rect.height) * BOARD.h;
+  if (hitHint(x, y)) {
+    useHint();
     return;
   }
-  if (k === 'h' || k === 'H') {
-    if (applyHint(session, performance.now())) paint();
-    e.preventDefault();
-    return;
-  }
-  if (k === 'r' || k === 'R') {
-    resetRun(session, 0);
-    view.lens = null;
-    paint();
-    e.preventDefault();
-    return;
-  }
-  if (k === ' ' || k === 'Enter') {
-    if (session.showInterlude && nextPlate(session)) {
-      paint();
-      e.preventDefault();
+  const print = printAt(x, y);
+  if (print < 0) return;
+  click(print, x - PANELS[print].x, y - PANELS[print].y);
+});
+
+window.addEventListener('keydown', (event) => {
+  if (event.key === 'h' || event.key === 'H') useHint();
+  if (event.key === 'r' || event.key === 'R') restart();
+  if (event.key === 'm' || event.key === 'M') sound.toggle();
+  if (event.key.startsWith('Arrow')) probeMove(event);
+  if (event.key === ' ' || event.key === 'Enter') {
+    if (atTitle(run) || run.won || run.lost) {
+      event.preventDefault();
+      if (run.won || run.lost) restart();
+      else run.startedAt = view.seconds;
       return;
     }
-    if (session.over) {
-      resetRun(session, 0);
-      paint();
-      e.preventDefault();
-      return;
-    }
-    if (cursor.on) {
-      tapAtCursor();
-    } else {
-      // The first Space parks the cursor on the left print, so the keyboard route works at once.
-      cursor.on = true;
-      view.cursor = { x: cursor.x, y: cursor.y };
-      paint();
-    }
-    e.preventDefault();
-    return;
-  }
-  const step = e.shiftKey ? 2 : 7;
-  const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
-  if (moves[k]) {
-    cursor.on = true;
-    cursor.x = Math.max(0, Math.min(W, cursor.x + moves[k][0]));
-    cursor.y = Math.max(0, Math.min(H, cursor.y + moves[k][1]));
-    view.cursor = { x: cursor.x, y: cursor.y };
-    if (lensKey) view.lens = { x: cursor.x, y: cursor.y };
-    paint();
-    e.preventDefault();
+    probeSearch(event);
   }
 });
 
-window.addEventListener('keyup', (e) => {
-  if (e.key === 'l' || e.key === 'L') {
-    lensKey = false;
-    view.lens = null;
-    paint();
-  }
-});
+/** The keyboard probe: it starts at the middle of the first print and walks in 12-pixel steps. */
+function probe() {
+  if (!view.keys) view.keys = { print: 0, x: PANEL.w / 2, y: PANEL.h / 2 };
+  return view.keys;
+}
 
-// Test hooks.
-window.paperMoon = () => ({
-  scene: 'paper-moon-cinema',
-  plate: plateOf(session).key,
-  accent: plateOf(session).palette.accent,
-  remaining: remaining(session),
-  found: foundTotal(session),
-  total: TOTAL,
-  clock: session.clock,
-  score: session.score,
-  misses: session.misses,
-  hints: session.hintsLeft,
-  diffs: plateOf(session).diffs.map((d) => ({ id: d.id, label: d.label, box: d.box, found: isFound(session, session.index, d.id) })),
-  plates: PLATES.map((p) => ({ key: p.key, name: p.name, diffs: p.diffs.map((d) => ({ id: d.id, box: d.box })) })),
-  panel: { w: PRINT.w, h: PRINT.h, y: PRINT.y },
-  firstBox: plateOf(session).diffs[0].box,
-});
+function probeMove(event) {
+  const step = event.shiftKey ? 3 : 12;
+  const k = probe();
+  if (event.key === 'ArrowLeft') k.x = Math.max(0, k.x - step);
+  if (event.key === 'ArrowRight') k.x = Math.min(PANEL.w, k.x + step);
+  if (event.key === 'ArrowUp') k.y = Math.max(0, k.y - step);
+  if (event.key === 'ArrowDown') k.y = Math.min(PANEL.h, k.y + step);
+  if (event.key === 'ArrowLeft' && k.x === 0) k.print = 0;
+  if (event.key === 'ArrowRight' && k.x === PANEL.w) k.print = 1;
+  canvas.style.cursor = 'none';
+  event.preventDefault();
+}
 
-window.paperMoonReset = (n) => resetRun(session, Math.max(0, Math.min(PLATES.length - 1, Number(n) || 0)));
+function probeSearch(event) {
+  const k = probe();
+  event.preventDefault();
+  click(k.print, k.x, k.y);
+}
 
-window.paperMoonAudit = () => auditFrame(ctx, session, view);
-
-window.paperMoonTap = (plateIndex, px, py, side = 0) => {
-  const result = applyTap(session, plateIndex, px, py, performance.now(), side);
-  paint();
-  return { kind: result.kind, remaining: remaining(session, plateIndex), plate: plateOf(session).key, over: session.over, cleared: session.cleared[plateIndex] };
-};
-
-window.paperMoonDiff = () => comparePrints(session);
-window.paperMoonTextCheck = () => checkFrame(ctx, session, view);
-
-if (frozen) {
-  shotPose(shot);
-  paint();
-} else {
+let last = 0;
+function frame(now) {
+  // A staged frame is frozen on one clock value, so ?shot= reproduces the same image on every run;
+  // a played run follows the browser's clock so the hint's pulse and the win's confetti move.
+  const seconds = shot === null ? now / 1000 : 2.5;
+  const dt = last === 0 ? 0 : Math.min(0.05, seconds - last);
+  last = seconds;
+  view.seconds = seconds;
+  step(dt, seconds);
+  draw(seconds);
   requestAnimationFrame(frame);
 }
+
+function step(dt, seconds) {
+  if (shot !== null) return;
+  if (run.won || run.lost) return;
+  if (run.startedAt === 0) return;
+  const state = session.tick(run, dt);
+  if (state === 'lost') {
+    sound.playLost();
+    return;
+  }
+  if (run.timeLeft <= 10 && seconds - view.tickAt > 1) {
+    view.tickAt = seconds;
+    sound.playTick(Math.ceil(run.timeLeft));
+  }
+  if (session.remaining(run) === 0) {
+    const settled = session.settleField(run, seconds);
+    if (settled === 'advanced') sound.playFieldEnd();
+    if (settled === 'won') sound.playWin();
+  }
+}
+
+function click(print, x, y) {
+  if (run.won || run.lost) return;
+  if (run.startedAt === 0) run.startedAt = view.seconds;
+  const field = session.fieldOf(run);
+  const hit = changeAt(field.measured, x, y);
+  if (hit === null || run.found.has(`${run.index}:${hit.id}`)) {
+    session.recordMiss(run, view.seconds);
+    sound.playMiss();
+    if (run.timeLeft <= 0) sound.playLost();
+    return;
+  }
+  const result = session.recordFind(run, hit, view.seconds);
+  sound.playFind(hit.number);
+  if (result.remaining === 0) {
+    const settled = session.settleField(run, view.seconds);
+    if (settled === 'advanced') sound.playFieldEnd();
+    if (settled === 'won') sound.playWin();
+  }
+}
+
+function useHint() {
+  if (run.won || run.lost) return;
+  if (run.startedAt === 0) run.startedAt = view.seconds;
+  const change = session.spendHint(run, view.seconds);
+  if (change === null) return;
+  sound.playHint();
+}
+
+/** Whether the title ribbon is up, so Space can start the run from the keyboard. */
+export function atTitle(session) {
+  return session.startedAt === 0;
+}
+
+/** A fresh run over the same measured fields: the plates are not rebuilt, so a retry is instant. */
+function restart() {
+  run = session.newSession(fields);
+  run.startedAt = view.seconds;
+  patched.clear();
+}
+
+function draw(seconds) {
+  const field = session.fieldOf(run);
+  drawHud(ctx, run, view, seconds);
+
+  for (let print = 0; print < PANELS.length; print++) {
+    const p = PANELS[print];
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(p.x, p.y, PANEL.w, PANEL.h);
+    ctx.clip();
+    // The plan is painted in print-local coordinates, so the panel's own origin is the translate.
+    ctx.translate(p.x, p.y);
+    paintPlan(ctx, print === 0 ? field.measured.plan : patchedPlan(field));
+    ctx.restore();
+  }
+
+  // Every found change wears its ring on both prints; a hint rings the next one on both prints too.
+  for (let print = 0; print < PANELS.length; print++) {
+    for (const change of field.measured.changes) {
+      if (!run.found.has(`${run.index}:${change.id}`)) continue;
+      const fresh = change.id === run.lastFind?.id;
+      drawRing(ctx, change, print, { age: fresh ? seconds - run.lastFindAt : 9 });
+      if (fresh) drawPop(ctx, change, print, seconds - run.lastFindAt);
+    }
+    if (run.hintAt && seconds < run.hintUntil) drawHint(ctx, run.hintAt, print, seconds);
+  }
+
+  for (let print = 0; print < PANELS.length; print++) {
+    const p = PANELS[print];
+    drawCaption(ctx, p.x + PANEL.w / 2, p.y - 12, print === 0 ? 'PRINT ONE' : 'PRINT TWO', { bg: UI.panel });
+  }
+
+  // The arrow keys walk a probe over the print the mouse last visited, so the hunt plays from the
+  // keyboard alone; Space or Enter searches where the probe stands.
+  if (view.keys && !run.won && !run.lost) drawProbe(ctx, view.keys);
+  if (run.won) drawConfetti(ctx, seconds);
+  if (run.lastMiss && seconds - run.lastMissAt < 0.42 && view.pointer !== null) {
+    drawMiss(ctx, view.pointer, seconds - run.lastMissAt);
+  }
+  if (view.pointer && view.print >= 0 && !run.won && !run.lost) drawCursor(ctx, view.pointer, view.print);
+}
+
+/** The second print: the same plan with the field's changes applied, built once per field. */
+const patched = new Map();
+function patchedPlan(field) {
+  const cached = patched.get(field);
+  if (cached) return cached;
+  const plan = field.measured.plan.map((item) => ({ ...item }));
+  for (const change of field.changes) change.patch(plan);
+  patched.set(field, plan);
+  return plan;
+}
+
+/** Confetti for the win: short flat streamers around the frame's edge, clear of both prints. */
+function drawConfetti(ctx, seconds) {
+  ctx.save();
+  const colours = [UI.coral, UI.gold, UI.green, '#2f8ad6', UI.panel];
+  for (let i = 0; i < 26; i++) {
+    const band = i % 2 === 0 ? 74 + ((i * 37) % 10) : 606 - ((i * 23) % 12);
+    const x = 18 + ((i * 197 + Math.floor(seconds * 26)) % 1116);
+    ctx.save();
+    ctx.translate(x, band);
+    ctx.rotate((i * 0.7 + seconds * 1.6) % (Math.PI * 2));
+    ctx.fillStyle = colours[i % colours.length];
+    ctx.fillRect(-7, -3, 14, 6);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+requestAnimationFrame(frame);
+requestAnimationFrame(() => {
+  window.__frameReady = true;
+});
+// The page's own view of the run, for measurements: `run` is a getter because a restart replaces it.
+window.__rally = {
+  get run() {
+    return run;
+  },
+  fields,
+  session,
+  patchedPlan,
+  view,
+};

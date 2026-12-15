@@ -1,155 +1,135 @@
-// Rules and clock: the run of three plates, its score, its hints and its ending.
-import * as boxoffice from './plates/boxoffice.js';
-import * as booth from './plates/booth.js';
-import * as house from './plates/house.js';
+// The run's state and its rules: which field is up, which changes are found, what the clock holds,
+// what a find pays and a miss costs, and what the hint spends. No drawing here, so the clock and the
+// scoring can be read in one place.
+export const CLOCK = {
+  perField: 38,
+  start: 38,
+  findBonus: 5,
+  missCost: 4,
+  hintCost: 9,
+  hintsPerField: 2,
+};
 
-export const PLATES = [boxoffice, booth, house];
-export const RUN_SECONDS = 90;
-export const FIND_BONUS = 4;
-export const CLEAR_BONUS = 15;
-export const MISS_PENALTY = 4;
-export const HINT_COST = 7;
-export const HINT_SECONDS = 4;
-export const HINTS = 2;
-export const TOTAL = PLATES.reduce((n, p) => n + p.diffs.length, 0);
-
-export function createSession() {
+export function newSession(fields) {
   return {
     index: 0,
-    found: PLATES.map(() => []),
-    clock: RUN_SECONDS,
-    score: 0,
+    fields,
+    found: new Set(),
+    timeLeft: CLOCK.perField,
+    hintsLeft: CLOCK.hintsPerField,
+    hintsUsed: 0,
     misses: 0,
-    hintsLeft: HINTS,
-    hint: null,
+    streak: 0,
+    bestStreak: 0,
+    hintAt: null,
     hintUntil: 0,
-    cleared: [false, false, false],
-    over: false,
+    lastFind: null,
+    lastFindAt: 0,
+    lastMiss: null,
+    lastMissAt: 0,
+    spent: 0,
     won: false,
-    showInterlude: false,
-    anim: [],
-    clockRunning: true,
+    lost: false,
+    startedAt: 0,
+    fieldDoneAt: 0,
   };
 }
 
-export function plateOf(session) {
-  return PLATES[session.index];
+export function fieldOf(session) {
+  return session.fields[session.index];
 }
 
-export function isFound(session, plateIndex, id) {
-  return session.found[plateIndex].includes(id);
+export function remaining(session) {
+  const field = fieldOf(session);
+  return field.measured.changes.filter((change) => !session.found.has(key(session, change.id))).length;
 }
 
-export function remaining(session, plateIndex = session.index) {
-  return PLATES[plateIndex].diffs.length - session.found[plateIndex].length;
+export function key(session, id) {
+  return `${session.index}:${id}`;
 }
 
-export function foundTotal(session) {
-  return session.found.reduce((n, list) => n + list.length, 0);
+export function foundCount(session) {
+  return fieldOf(session).measured.changes.filter((change) => session.found.has(key(session, change.id))).length;
 }
 
-export function diffAt(plateIndex, x, y) {
-  const plate = PLATES[plateIndex];
-  for (const d of plate.diffs) {
-    const [bx, by, bw, bh] = d.box;
-    if (x >= bx && x <= bx + bw && y >= by && y <= by + bh) return d;
+export function totalChanges(session) {
+  return session.fields.reduce((sum, field) => sum + field.measured.changes.length, 0);
+}
+
+export function totalFound(session) {
+  let n = 0;
+  for (const field of session.fields) {
+    for (const change of field.measured.changes) if (session.found.has(`${session.fields.indexOf(field)}:${change.id}`)) n += 1;
   }
-  return null;
+  return n;
 }
 
-export function clockNow(session) {
-  return Math.max(0, session.clock);
+/** Marks a change found: pays the clock bonus and returns what the frame should celebrate. */
+export function recordFind(session, change, seconds) {
+  session.found.add(key(session, change.id));
+  session.timeLeft = Math.min(CLOCK.perField, session.timeLeft + CLOCK.findBonus);
+  session.streak += 1;
+  session.bestStreak = Math.max(session.bestStreak, session.streak);
+  session.lastFind = change;
+  session.lastFindAt = seconds;
+  return { remaining: remaining(session), done: remaining(session) === 0 };
 }
 
-export function applyTap(session, plateIndex, x, y, now, side = 0) {
-  if (session.over || plateIndex !== session.index) return { kind: 'idle' };
-  const plate = PLATES[plateIndex];
-  const diff = diffAt(plateIndex, x, y);
-  if (!diff) {
-    session.misses += 1;
-    session.score -= 15;
-    session.clock -= MISS_PENALTY;
-    session.anim.push({ kind: 'miss', plateIndex, side, x, y, until: now + 700 });
-    return { kind: 'miss', x, y };
-  }
-  if (isFound(session, plateIndex, diff.id)) return { kind: 'repeat', diff };
-  session.found[plateIndex].push(diff.id);
-  session.score += 100;
-  session.clock += FIND_BONUS;
-  session.anim.push({ kind: 'find', plateIndex, diff, until: now + 550 });
-  if (session.hint && session.hint.id === diff.id && session.hint.plate === plateIndex) session.hint = null;
-  const done = remaining(session, plateIndex) === 0;
-  if (done) {
-    session.cleared[plateIndex] = true;
-    session.score += 250;
-    session.clock += CLEAR_BONUS;
-    if (plateIndex < PLATES.length - 1) session.showInterlude = true;
-    else {
-      session.won = true;
-      session.over = true;
-      session.clockRunning = false;
-      session.score += 12 * Math.max(0, Math.floor(session.clock));
-    }
-  }
-  if (session.clock <= 0) endRun(session);
-  return { kind: 'found', diff, cleared: done };
+export function recordMiss(session, seconds) {
+  session.misses += 1;
+  session.streak = 0;
+  session.timeLeft = Math.max(0, session.timeLeft - CLOCK.missCost);
+  session.lastMiss = { at: seconds };
+  session.lastMissAt = seconds;
+  return session.timeLeft;
 }
 
-// A bonus may not push the clock past the ninety seconds the run is given.
-function gain(session, seconds) {
-  session.clock = Math.min(RUN_SECONDS, session.clock + seconds);
-}
-
-export function applyHint(session, now) {
-  if (session.over || session.hintsLeft <= 0) return null;
-  const next = PLATES[session.index].diffs.find((d) => !isFound(session, session.index, d.id));
-  if (!next) return null;
+/** Spends a hint on the change the player is furthest from, if a hint is left and time allows. */
+export function spendHint(session, seconds) {
+  if (session.hintsLeft <= 0) return null;
+  const field = fieldOf(session);
+  const open = field.measured.changes.filter((change) => !session.found.has(key(session, change.id)));
+  if (open.length === 0) return null;
   session.hintsLeft -= 1;
-  session.clock -= HINT_COST;
-  session.hint = { plate: session.index, id: next.id, label: next.label };
-  session.hintUntil = now + HINT_SECONDS * 1000;
-  if (session.clock <= 0) endRun(session);
-  return next;
+  session.hintsUsed += 1;
+  session.timeLeft = Math.max(0, session.timeLeft - CLOCK.hintCost);
+  session.hintAt = open[0];
+  session.hintUntil = seconds + 3.6;
+  return open[0];
 }
 
-export function endRun(session) {
-  session.over = true;
-  session.showInterlude = false;
-  session.hint = null;
-}
-
+/** Steps the clock; reports whether the field ran out or the run was won. */
 export function tick(session, dt) {
-  if (session.over || !session.clockRunning) return;
-  session.clock -= dt;
-  if (session.clock <= 0) {
-    session.clock = 0;
-    endRun(session);
-  }
+  if (session.won) return 'won';
+  session.timeLeft = Math.max(0, session.timeLeft - dt);
+  if (session.timeLeft > 0) return 'play';
+  session.lost = true;
+  return 'lost';
 }
 
-export function nextPlate(session) {
-  if (session.index < PLATES.length - 1 && session.cleared[session.index]) {
+/** Whether the field is clear: the run moves to the next field or ends in a win. */
+export function settleField(session, seconds) {
+  if (remaining(session) > 0) return 'play';
+  if (session.index < session.fields.length - 1) {
+    session.fieldDoneAt = seconds;
     session.index += 1;
-    session.showInterlude = false;
-    return true;
+    session.timeLeft = CLOCK.perField;
+    session.hintsLeft = CLOCK.hintsPerField;
+    session.lastFind = null;
+    session.lastMiss = null;
+    session.hintAt = null;
+    session.hintUntil = 0;
+    return 'advanced';
   }
-  return false;
+  session.won = true;
+  session.fieldDoneAt = seconds;
+  return 'won';
 }
 
-export function resetRun(session, plateIndex = 0) {
-  session.index = plateIndex;
-  session.found = PLATES.map(() => []);
-  session.clock = RUN_SECONDS;
-  session.score = 0;
-  session.misses = 0;
-  session.hintsLeft = HINTS;
-  session.hint = null;
-  session.hintUntil = 0;
-  session.cleared = [false, false, false];
-  session.over = false;
-  session.won = false;
-  session.showInterlude = false;
-  session.anim = [];
-  session.clockRunning = true;
-  return PLATES[plateIndex].key;
+/** Puts the session on a field with some changes already found, for a staged frame. */
+export function stage(session, fieldIndex, foundIds) {
+  session.index = fieldIndex;
+  session.found = new Set(foundIds.map((id) => `${fieldIndex}:${id}`));
+  session.timeLeft = CLOCK.perField;
+  session.hintsLeft = CLOCK.hintsPerField;
 }

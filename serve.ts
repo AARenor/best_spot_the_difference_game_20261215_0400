@@ -13,7 +13,6 @@ const TYPES: Record<string, string> = {
   '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
 };
@@ -41,4 +40,4 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(404, { 'content-type': 'text/plain', 'cache-control': 'no-store' }).end('not found');
   }
-}).listen(port, () => console.log(`Paper Moon Cinema on http://localhost:${port}/`));
+}).listen(port, () => console.log(`Balloon Rally on http://localhost:${port}/`));
