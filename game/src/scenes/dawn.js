@@ -1,8 +1,8 @@
 // Field 1 — Dawn Launch.
 // A launch field at first light: a low sun with rays, distance ridges, a green
-// field with a track, one big red-and-gold balloon up with two smaller ones,
-// a striped marquee with a pennant, bunting across the top, a fence, three
-// people and a flock of birds.
+// field with wide mown stripes, one big red-and-gold balloon up with two
+// smaller ones, a striped marquee with a pennant, bunting across the top, a
+// rope fence, three people and a flock of birds.
 
 export const title = 'Dawn Launch'
 export const kicker = 'FIELD 1 · FIVE CHANGES'
@@ -70,7 +70,7 @@ export function build() {
       id: 'dawn-cloud-a',
       kind: 'cloud',
       x: 34,
-      y: 150,
+      y: 152,
       w: 184,
       h: 48,
       colour: '#ffd9c4',
@@ -89,10 +89,10 @@ export function build() {
     {
       id: 'dawn-cloud-c',
       kind: 'cloud',
-      x: 420,
-      y: 178,
-      w: 144,
-      h: 42,
+      x: 392,
+      y: 140,
+      w: 150,
+      h: 44,
       colour: '#ffdcc6',
       alpha: 0.8,
     },
@@ -130,27 +130,18 @@ export function build() {
       stripes: 7,
     },
     {
-      id: 'dawn-track',
-      kind: 'path',
-      x: 108,
-      y: 406,
-      w: 302,
-      h: 114,
-      colour: '#d3a26a',
-    },
-    {
       id: 'dawn-fence',
       kind: 'fence',
-      x: 56,
-      y: 402,
-      w: 236,
-      h: 40,
-      posts: 6,
+      x: -8,
+      y: 376,
+      w: 554,
+      h: 38,
+      posts: 13,
       colour: '#8a5a34',
     },
-    { id: 'dawn-tree-left', kind: 'tree', x: 34, y: 410, h: 108, canopy: '#2b6b44', trunk: '#6b4a2f' },
-    { id: 'dawn-tree-right', kind: 'tree', x: 486, y: 408, h: 82, canopy: '#2b6b44', trunk: '#6b4a2f' },
-    { id: 'dawn-shadow-tent', kind: 'shadow', x: 232, y: 456, rx: 88, ry: 12, alpha: 0.2 },
+    { id: 'dawn-tree-left', kind: 'tree', x: 34, y: 412, h: 108, canopy: '#2b6b44', trunk: '#6b4a2f' },
+    { id: 'dawn-tree-right', kind: 'tree', x: 462, y: 414, h: 78, canopy: '#2b6b44', trunk: '#6b4a2f' },
+    { id: 'dawn-shadow-tent', kind: 'shadow', x: 232, y: 458, rx: 88, ry: 12, alpha: 0.2 },
     {
       id: 'dawn-marquee',
       kind: 'tent',
@@ -189,8 +180,8 @@ export function build() {
     {
       id: 'dawn-balloon-right',
       kind: 'balloon',
-      x: 462,
-      y: 198,
+      x: 470,
+      y: 196,
       r: 26,
       tilt: -0.04,
       skin: ['#f2a63c', '#e63a2c'],
@@ -198,8 +189,8 @@ export function build() {
       gores: 4,
       glow: null,
     },
-    { id: 'dawn-pole', kind: 'pole', x: 498, y: 350, h: 134, colour: '#8a5a34', width: 6 },
-    { id: 'dawn-pole-flag', kind: 'flag', x: 502, y: 354, w: 30, h: 24, colour: '#ff5a3c' },
+    { id: 'dawn-pole', kind: 'pole', x: 508, y: 348, h: 136, colour: '#8a5a34', width: 6 },
+    { id: 'dawn-pole-flag', kind: 'flag', x: 508, y: 350, w: 26, h: 22, colour: '#ff5a3c' },
     {
       id: 'dawn-bunting',
       kind: 'bunting',
@@ -212,14 +203,14 @@ export function build() {
       colours: ['#ff5a3c', '#ffc93c', '#2fb07a', '#fdf6e6'],
       skip: -1,
     },
-    { id: 'dawn-person-a', kind: 'person', x: 336, y: 476, h: 58, coat: '#2f5d8a', hat: '#f2a63c' },
-    { id: 'dawn-person-b', kind: 'person', x: 374, y: 482, h: 50, coat: '#d9584a', hat: null },
-    { id: 'dawn-person-c', kind: 'person', x: 430, y: 470, h: 44, coat: '#2fb07a', hat: '#fdf6e6' },
+    { id: 'dawn-person-a', kind: 'person', x: 336, y: 480, h: 58, coat: '#2f5d8a', hat: '#f2a63c' },
+    { id: 'dawn-person-b', kind: 'person', x: 374, y: 486, h: 50, coat: '#d9584a', hat: null },
+    { id: 'dawn-person-c', kind: 'person', x: 410, y: 474, h: 44, coat: '#2fb07a', hat: '#fdf6e6' },
     {
       id: 'dawn-tuft-a',
       kind: 'tuft',
       x: 24,
-      y: 500,
+      y: 502,
       colour: '#35703f',
       width: 4,
       blades: [{ x: 0, h: 12 }, { x: 1, h: 18 }, { x: 2, h: 10 }, { x: 3, h: 16 }, { x: 4, h: 11 }],
@@ -227,8 +218,8 @@ export function build() {
     {
       id: 'dawn-tuft-b',
       kind: 'tuft',
-      x: 388,
-      y: 508,
+      x: 366,
+      y: 510,
       colour: '#35703f',
       width: 4,
       blades: [{ x: 0, h: 10 }, { x: 1, h: 17 }, { x: 2, h: 13 }, { x: 3, h: 9 }],
@@ -236,8 +227,8 @@ export function build() {
     {
       id: 'dawn-tuft-c',
       kind: 'tuft',
-      x: 496,
-      y: 494,
+      x: 486,
+      y: 496,
       colour: '#35703f',
       width: 4,
       blades: [{ x: 0, h: 14 }, { x: 1, h: 11 }, { x: 2, h: 18 }, { x: 3, h: 12 }],
@@ -267,7 +258,7 @@ export function build() {
       id: 'dawn-sun-colour',
       label: 'The sun turned coral',
       patch(target) {
-        swap(target, 'dawn-sun', { colour: '#ff8a5c', rayColour: '#ff6242' })
+        swap(target, 'dawn-sun', { colour: '#ff7a52', rayColour: '#ff5533' })
       },
     },
     {
@@ -281,14 +272,14 @@ export function build() {
       id: 'dawn-flags',
       label: 'Two flags went missing',
       patch(target) {
-        swap(target, 'dawn-bunting', { skip: [6, 7] })
+        swap(target, 'dawn-bunting', { skip: [12, 13] })
       },
     },
     {
-      id: 'dawn-fence-gone',
-      label: 'The fence went missing',
+      id: 'dawn-balloon-shrank',
+      label: 'The small balloon shrank',
       patch(target) {
-        drop(target, 'dawn-fence')
+        swap(target, 'dawn-balloon-left', { r: 17 })
       },
     },
   ]

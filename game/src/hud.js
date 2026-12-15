@@ -117,9 +117,9 @@ function drawPlate(ctx, field) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(field ? field.title : '', mid, PLATE.y + 25);
-  tracked(ctx, field ? field.kicker : '', mid, PLATE.y + 48, {
-    size: 8.5,
-    spacing: 2,
+  tracked(ctx, field ? field.kicker : '', mid, PLATE.y + 49, {
+    size: 10.5,
+    spacing: 1.8,
     colour: UI.gold,
     align: 'center',
   });
@@ -163,8 +163,8 @@ function drawClock(ctx, session, seconds) {
   ctx.restore();
 
   const tx = CLOCK_BOX.x + 72;
-  tracked(ctx, low ? 'TIME IS SHORT' : 'TIME IN THE FIELD', tx, CLOCK_BOX.y + 20, {
-    size: 8.5,
+  tracked(ctx, low ? 'TIME IS SHORT' : 'TIME IN THE FIELD', tx, CLOCK_BOX.y + 18, {
+    size: 10,
     spacing: 1.5,
     colour: low ? UI.coral : 'rgba(253, 246, 230, 0.6)',
   });
@@ -173,11 +173,11 @@ function drawClock(ctx, session, seconds) {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = PAPER;
-  ctx.font = '700 14px ' + TYPE.display;
-  ctx.fillText('+' + RULES.findBonus + 's a find', tx, CLOCK_BOX.y + 39);
-  ctx.fillStyle = 'rgba(253, 246, 230, 0.6)';
+  ctx.font = '700 13px ' + TYPE.display;
+  ctx.fillText('+' + RULES.findBonus + 's a find', tx, CLOCK_BOX.y + 35);
+  ctx.fillStyle = 'rgba(253, 246, 230, 0.62)';
   ctx.font = '700 12px ' + TYPE.display;
-  ctx.fillText('-' + RULES.missCost + 's a miss', tx, CLOCK_BOX.y + 55);
+  ctx.fillText('-' + RULES.missCost + 's a miss', tx, CLOCK_BOX.y + 51);
   ctx.restore();
 }
 
@@ -233,13 +233,13 @@ function drawFieldDots(ctx, session, field) {
 
   const textX = startX + count * (dotW + gap) + 6;
   const whichW = tracked(ctx, which, textX, y + 4, {
-    size: 9.5,
-    spacing: 1.6,
+    size: 10.5,
+    spacing: 1.5,
     colour: 'rgba(253, 246, 230, 0.5)',
   });
   tracked(ctx, run, textX + whichW + 12, y + 4, {
-    size: 9.5,
-    spacing: 1.6,
+    size: 10.5,
+    spacing: 1.5,
     colour: 'rgba(253, 246, 230, 0.34)',
   });
   ctx.restore();
@@ -262,31 +262,26 @@ function statusOf(session) {
 function drawStatus(ctx, session) {
   const quiet = !session.lastFind && session.misses === 0;
   tracked(ctx, statusOf(session), STATUS.x, STATUS.y + 13, {
-    size: 9.5,
+    size: 12,
     spacing: 1.1,
     colour: quiet ? 'rgba(253, 246, 230, 0.5)' : PAPER,
   });
 
   if (session.misses > 0 && session.lastFind) {
-    const misses = session.misses + (session.misses === 1 ? ' MISS' : ' MISSES');
-    tracked(ctx, misses, STATUS.x, STATUS.y + 29, {
-      size: 9,
+    tracked(ctx, session.misses + (session.misses === 1 ? ' MISS' : ' MISSES'), STATUS.x, STATUS.y + 29, {
+      size: 10,
       spacing: 1.6,
       colour: 'rgba(253, 246, 230, 0.34)',
     });
   }
 
-  if (session.hintsLeft === 0) {
-    tracked(ctx, 'NO HINTS LEFT', STATUS.x + STATUS.w, STATUS.y + 13, {
-      size: 9,
-      spacing: 1.6,
-      colour: 'rgba(253, 246, 230, 0.34)',
-      align: 'right',
-    });
-  }
-  if (session.bestStreak > 1 && session.streak !== session.bestStreak) {
-    tracked(ctx, 'BEST STREAK ' + session.bestStreak, STATUS.x + STATUS.w, STATUS.y + 13, {
-      size: 9,
+  // One right-hand note, so the two never fight for the same corner: the missing hints win.
+  let note = '';
+  if (session.hintsLeft === 0) note = 'NO HINTS LEFT';
+  else if (session.bestStreak > 1 && session.streak !== session.bestStreak) note = 'BEST STREAK ' + session.bestStreak;
+  if (note) {
+    tracked(ctx, note, STATUS.x + STATUS.w, STATUS.y + 13, {
+      size: 10,
       spacing: 1.6,
       colour: 'rgba(253, 246, 230, 0.34)',
       align: 'right',
@@ -375,12 +370,12 @@ function drawRibbon(ctx, session, field, seconds) {
   ctx.textBaseline = 'middle';
   ctx.fillText(title, x + 22, y + 25);
   tracked(ctx, sub, x + 24, y + 49, {
-    size: 9.5,
+    size: 11,
     spacing: 1.5,
     colour: dark ? 'rgba(255, 244, 224, 0.88)' : ink(0.72),
   });
   tracked(ctx, note, x + 24, y + 67, {
-    size: 9,
+    size: 10,
     spacing: 1.6,
     colour: dark ? 'rgba(255, 244, 224, 0.66)' : ink(0.55),
   });
@@ -392,7 +387,7 @@ function drawRibbon(ctx, session, field, seconds) {
     ctx.fillStyle = ink(0.12);
     ctx.fill();
     tracked(ctx, 'SPACE', x + w - 78, y + h / 2, {
-      size: 10,
+      size: 11,
       spacing: 2.4,
       colour: INK,
       align: 'center',
@@ -402,7 +397,8 @@ function drawRibbon(ctx, session, field, seconds) {
   ctx.restore();
 }
 
-// The cream border that sits 5 px outside each print, and never on it.
+// The cream border that sits 5 px outside each print: four strips that stop dead at the print's
+// edge, so the frame can never spill onto the field it frames.
 function drawPrintBorder(ctx, print, view) {
   const p = PANELS[print];
   const hovered = !!view && view.print === print && view.pointer !== null;
@@ -412,13 +408,15 @@ function drawPrintBorder(ctx, print, view) {
   const h = PANEL.h + BORDER * 2;
 
   ctx.save();
-  roundRect(ctx, x, y, w, h, 8);
   ctx.fillStyle = hovered ? '#fffaf0' : CREAM;
-  ctx.fill();
+  ctx.fillRect(x, y, w, BORDER);
+  ctx.fillRect(x, y + h - BORDER, w, BORDER);
+  ctx.fillRect(x, y + BORDER, BORDER, h - BORDER * 2);
+  ctx.fillRect(x + w - BORDER, y + BORDER, BORDER, h - BORDER * 2);
   if (hovered) {
     ctx.lineWidth = 1.4;
-    ctx.strokeStyle = 'rgba(255, 201, 60, 0.75)';
-    ctx.stroke();
+    ctx.strokeStyle = UI.gold;
+    ctx.strokeRect(x + 0.7, y + 0.7, w - 1.4, h - 1.4);
   }
   ctx.restore();
 }

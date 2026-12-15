@@ -2,8 +2,9 @@
 // gold ring a hint keeps time with, the cross a miss leaves, the crosshair the mouse carries, the
 // caption pills and the keyboard probe.
 //
-// Every mark is given print-local coordinates and the print it belongs to (0 or 1); the panel origin
-// is added here, from layout.js, so one call lands on both prints with one set of numbers.
+// Every mark is handed print-local coordinates (0,0 to PANEL.w,PANEL.h) plus the print it belongs to
+// (0 or 1); the panel origin is added here, from layout.js, so one call lands on both prints with one
+// set of numbers.
 
 import { PANEL, PANELS, boardPoint } from './layout.js';
 import { UI, TYPE, tracked, trackedWidth, roundRect } from './theme.js';
@@ -14,13 +15,26 @@ const CAPTION_SIZE = 11.5;
 const CAPTION_GAP = 1.8;
 const CAPTION_H = 16;
 
-// A print-local point lifted onto the board. A mark that carries its own print index uses that; a
-// bare point may still say which print it came from.
-function onBoard(point, print) {
-  let at = print === 0 || print === 1 ? print : -1;
-  if (at === -1 && point && (point.print === 0 || point.print === 1)) at = point.print;
-  if (at === -1) return { x: point.x, y: point.y };
-  return boardPoint(at, point.x, point.y);
+function isPrint(value) {
+  return value === 0 || value === 1;
+}
+
+// The print a bare point belongs to, if the caller tagged it, or -1 when the point does not say.
+function printOf(point, print) {
+  if (isPrint(print)) return print;
+  if (point && isPrint(point.print)) return point.print;
+  if (point && Array.isArray(point.prints) && point.prints.length === 1 && isPrint(point.prints[0])) {
+    return point.prints[0];
+  }
+  return -1;
+}
+
+// The prints a point lands on: the one it names, or both when it names none (a miss is a miss
+// wherever it was clicked, and both prints show the same field).
+function printsFor(point, print) {
+  const at = printOf(point, print);
+  if (at !== -1) return [at];
+  return [0, 1];
 }
 
 // The ring a find leaves on both prints: two coral circles at the radius the plates measured, and a
@@ -97,30 +111,35 @@ export function drawHint(ctx, change, print, t) {
 }
 
 // A miss: a small ink cross where the click landed, faded out inside half a second. The point is
-// print-local like every other mark; the print it belongs to comes third, after the age.
+// print-local like every other mark; the print it belongs to may come fourth.
 export function drawMiss(ctx, point, t, print) {
   if (!(t >= 0) || t > 0.42) return;
-  const p = onBoard(point, print);
   const k = t / 0.42;
   const r = 7 + k * 9;
+  const prints = printsFor(point, print);
 
   ctx.save();
   ctx.globalAlpha = (1 - k) * 0.9;
   ctx.strokeStyle = UI.ink;
   ctx.lineWidth = 3.4;
   ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(p.x - r, p.y - r);
-  ctx.lineTo(p.x + r, p.y + r);
-  ctx.moveTo(p.x + r, p.y - r);
-  ctx.lineTo(p.x - r, p.y + r);
-  ctx.stroke();
+  for (let i = 0; i < prints.length; i++) {
+    const p = boardPoint(prints[i], point.x, point.y);
+    ctx.beginPath();
+    ctx.moveTo(p.x - r, p.y - r);
+    ctx.lineTo(p.x + r, p.y + r);
+    ctx.moveTo(p.x + r, p.y - r);
+    ctx.lineTo(p.x - r, p.y + r);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
 // The crosshair the mouse carries over a print: a cream ring, an ink ring inside it, four ticks.
 export function drawCursor(ctx, point, print) {
-  const p = onBoard(point, print);
+  const at = printOf(point, print);
+  if (at === -1) return;
+  const p = boardPoint(at, point.x, point.y);
 
   ctx.save();
   ctx.globalAlpha = 0.92;
@@ -149,14 +168,16 @@ export function drawCursor(ctx, point, print) {
   ctx.restore();
 }
 
-// Captions live in the 22 px strip between the header and the cream border over each print. A pill
-// asked for below that strip is lifted clear of the print, so a label can never land on a field.
+// Captions live in the 18 px strip between the header plate and the cream border over each print. A
+// pill asked for lower than that strip is lifted clear of the print, so a label can never land on a
+// field.
 function liftOffPrint(x, halfWidth, y) {
   for (let i = 0; i < PANELS.length; i++) {
     const panel = PANELS[i];
     if (x + halfWidth <= panel.x || x - halfWidth >= panel.x + PANEL.w) continue;
     const lowest = panel.y - 6;
-    if (y - CAPTION_H / 2 >= lowest) return lowest - CAPTION_H / 2;
+    if (y + CAPTION_H / 2 <= lowest) continue;
+    return lowest - CAPTION_H / 2;
   }
   return y;
 }
@@ -181,7 +202,8 @@ export function drawCaption(ctx, x, y, text, { bg = CREAM, colour = UI.ink, size
 // The keyboard probe: four gold corner brackets on the print the arrow keys are walking, with its
 // tag tucked under the bracket, or over it when the bracket stands near the bottom of the print.
 export function drawProbe(ctx, key) {
-  const p = boardPoint(key.print, key.x, key.y);
+  const print = isPrint(key.print) ? key.print : 0;
+  const p = boardPoint(print, key.x, key.y);
   const s = 15;
 
   ctx.save();
@@ -201,7 +223,7 @@ export function drawProbe(ctx, key) {
   const tag = 'SPACE TO SEARCH';
   const size = 11;
   const w = trackedWidth(ctx, tag, size, 1.8) + 18;
-  const panel = PANELS[key.print];
+  const panel = PANELS[print];
   let tagY = p.y + s + 6;
   if (tagY + 20 > panel.y + PANEL.h - 4) tagY = p.y - s - 26;
   const low = panel.x + 3 + w / 2;
