@@ -348,18 +348,31 @@ function drawLedger(ctx, run) {
   ctx.lineWidth = 1.5;
   ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
 
-  label(ctx, 'THE LEDGER', x + 22, y + 28, 12, '#a2937f', 3.4);
+  label(ctx, 'THE LEDGER', x + 22, y + 26, 12, '#a2937f', 3.4);
   label(
     ctx,
     `${plate.diffs.length} changes on this print · ${run.remainingHere} still hidden · ${run.foundAll} of ${run.total} found in the hunt`,
     x + 148,
-    y + 28,
+    y + 26,
     13,
     '#7d6d5e',
     1.1,
     SERIF,
     400,
   );
+  // the hint's own line, at the ledger's right: what the dashed ring is pointing at
+  if (run.hintAt && run.scene === 'playing') {
+    const lit = plate.diffs.find((d) => d.id === run.hintAt.id);
+    if (lit) {
+      const body = `HINT LIGHTS · ${lit.label}`;
+      ctx.save();
+      ctx.font = `700 12px ${SANS}`;
+      ctx.letterSpacing = '1.4px';
+      const wid = ctx.measureText(body).width;
+      ctx.restore();
+      label(ctx, body, x + w - 22 - wid, y + 26, 12, SHELL.accent, 1.4);
+    }
+  }
 
   const cols = 3;
   const gap = 14;
