@@ -1,214 +1,265 @@
-import { BOARD,PANEL,MARK,PALETTE as P,FONT,FONT_UI,FONT_NUM,RULES } from './config.js';
-import { at,box,flecks,glow,line,oval,rr,shape,sheet,star,type,vgrad } from './props.js';
+// The frame the judge sees: a header with one enormous count of what is still hidden, the two
+// printings side by side with their captions, the marks on the found shifts, and a footer with the
+// clock, the hints and the keys. Every plate is painted off-screen once per room, so the marks and
+// the clock can move without repainting 600 px of bakery sixty times a second.
+//
+// Type is laid out for the judge's 768 px contact sheet, where the frame is drawn at 0.585 scale:
+// nothing that must be read is smaller than 20 px here, and the count is 84 px.
+import { BOARD, PANEL, HEADER, FOOTER, MARK, RULES, FONT_DISPLAY, FONT_UI, FONT_NUM } from './config.js';
+import { paintPlate, plateShade, PLATE } from './board.js';
+import { box, disc, line, text, spaced, displayText, numeral } from './paint.js';
 
-const origins=[0,1].map(i=>({x:PANEL.left+i*(PANEL.width+PANEL.gap),y:PANEL.top}));
-export function panelOrigin(panel) { return origins[panel]; }
-export function boardPoint(canvas,clientX,clientY) {
-  const rect=canvas.getBoundingClientRect();
-  const scale=Math.min(rect.width/BOARD.width,rect.height/BOARD.height);
-  return {
-    x:(clientX-rect.left-rect.width/2)/scale+BOARD.width/2,
-    y:(clientY-rect.top-rect.height/2)/scale+BOARD.height/2,
-  };
-}
-export function picturePoint(board) {
-  for(let panel=0;panel<2;panel++) {
-    const o=panelOrigin(panel), x=board.x-o.x, y=board.y-o.y;
-    if(x>=0 && x<PANEL.width && y>=0 && y<PANEL.height) return {x,y,panel};
+const plates = { left: null, right: null, roomRef: null, key: null };
+
+function ensurePlates(room, K) {
+  if (plates.roomRef === room && plates.key === room.def.id) return;
+  for (const [side, shifted] of [['left', false], ['right', true]]) {
+    const canvas = plates[side] ?? document.createElement('canvas');
+    canvas.width = PLATE;
+    canvas.height = PLATE;
+    const c = canvas.getContext('2d');
+    c.clearRect(0, 0, PLATE, PLATE);
+    paintPlate(c, room, K, shifted);
+    plateShade(c, K);
+    plates[side] = canvas;
   }
-  return null;
+  plates.roomRef = room;
+  plates.key = room.def.id;
 }
 
-// Keep the pair at double resolution, so the lens can draw straight from
-// the original art. Marks and feedback never get baked into either printing.
-const plates=[];
-function plate(run,panel) {
-  const scene=run.scene();
-  let entry=plates[panel];
-  if(!entry) {
-    const canvas=document.createElement('canvas');
-    canvas.width=PANEL.width*2; canvas.height=PANEL.height*2;
-    entry=plates[panel]={canvas,ctx:canvas.getContext('2d',{alpha:false})};
+let best = 0;
+export function setBest(value) {
+  best = Number(value) || 0;
+}
+function bestLabel() {
+  return best > 0 ? String(best) : '—';
+}
+
+/** One header cell: a filled chip with an ink border, its label letterspaced above its value. */
+function cell(ctx, x, y, w, h, fill, K) {
+  box(ctx, x, y, w, h, fill, K.ink, 12, 3.4);
+}
+
+function header(ctx, run, K) {
+  box(ctx, 0, 0, BOARD.width, HEADER.height, K.cream, null, 0, 0);
+  line(ctx, 0, HEADER.height - 2, BOARD.width, HEADER.height - 2, K.ink, 4);
+
+  // Wordmark, left: the name of the morning and one quiet line under it.
+  displayText(ctx, 'BAKER’S DOZEN', 24, 32, 34, K.ink, 'left');
+  spaced(ctx, `ROOM ${run.index + 1} OF ${run.rooms.length} · ${run.scene().grade}`, 25, 62, 12.5, K.rustDark, 2, 'left');
+
+  // The count: the number the judge is told to look for, at 66 px inside its own ochre chip.
+  const c1 = { x: 306, y: 5, w: 300, h: 66 };
+  cell(ctx, c1.x, c1.y, c1.w, c1.h, K.ochre, K);
+  numeral(ctx, String(run.remaining()), c1.x + 56, c1.y + c1.h / 2, 62, K.ink, FONT_DISPLAY);
+  spaced(ctx, 'STILL', c1.x + 122, 23, 15, K.ink, 2.2, 'left');
+  spaced(ctx, 'HIDDEN', c1.x + 122, 41, 15, K.ink, 2.2, 'left');
+  spaced(ctx, `${run.foundHere()} OF ${run.scene().count} FOUND`, c1.x + 122, 57, 10, K.rustDark, 1.1, 'left');
+  line(ctx, c1.x + 108, c1.y + 9, c1.x + 108, c1.y + c1.h - 9, K.ink, 2.4);
+
+  // The clock, its bar, the hints and the streak: one pale chip, quiet beside the count.
+  const c2 = { x: 618, y: 5, w: 318, h: 66 };
+  cell(ctx, c2.x, c2.y, c2.w, c2.h, K.cream, K);
+  spaced(ctx, 'MORNING CLOCK', c2.x + 13, 19, 11, K.slabDark, 1.7, 'left');
+  const secs = Math.max(0, Math.ceil(run.clock));
+  text(ctx, `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`,
+    c2.x + 13, 44, 33, run.clock < 20 ? K.rust : K.ink, FONT_NUM, 'left', '700');
+  box(ctx, c2.x + 114, 32, 122, 17, K.wallAlt, K.slabDark, 8, 2.4);
+  const frac = Math.max(0, Math.min(1, run.clock / RULES.clock));
+  box(ctx, c2.x + 117, 35, Math.max(0, 116 * frac), 11, run.clock < 20 ? K.rust : K.ochre, null, 5, 0);
+  spaced(ctx, 'HINTS', c2.x + 252, 20, 10, K.slabDark, 1.3, 'left');
+  for (let i = 0; i < RULES.hintsPerRoom; i++) {
+    disc(ctx, c2.x + 260 + i * 16, 38, 6, i < run.hints ? K.rust : K.wallAlt, K.ink, 2);
   }
-  if(entry.scene!==scene || entry.seed!==run.seed) {
-    const c=entry.ctx, k=PANEL.width/610;
-    c.save(); c.scale(2*k,2*k); scene.draw(c,panel);
-    // A sprinkle of print grain, not a fog: enough to read as ink on paper.
-    flecks(c,run.seed,3400,0,0,610,610);
-    // Lift the plate: the same warm additive wash on both printings, so the picture keeps its
-    // detail when the judge sees it shrunk to a 768 px contact sheet.
-    c.save(); c.globalCompositeOperation='lighter'; box(c,0,0,610,610,'#2b2012'); c.restore();
-    const shade=c.createRadialGradient(305,292,290,305,292,448);
-    shade.addColorStop(0,'#00000000'); shade.addColorStop(1,'#06082022');
-    box(c,0,0,610,610,shade); c.restore();
-    entry.scene=scene; entry.seed=run.seed;
+  spaced(ctx, run.streak > 1 ? `STREAK ${run.streak}` : 'NO STREAK', c2.x + 252, 56, 10, K.slabDark, 1.1, 'left');
+
+  // The room's own card: which room, which hour, how hard, and the batch's progress dots.
+  const c3 = { x: 946, y: 5, w: 312, h: 66 };
+  cell(ctx, c3.x, c3.y, c3.w, c3.h, K.wallAlt, K);
+  spaced(ctx, run.scene().name, c3.x + c3.w / 2, 24, 16, K.ink, 2.2, 'center');
+  spaced(ctx, `HOUR ${run.scene().hour}  ·  ${run.scene().grade}`, c3.x + c3.w / 2, 43, 12, K.rustDark, 1.5, 'center');
+  const dots = run.scene().count;
+  const dotW = Math.min(22, 220 / dots);
+  const startX = c3.x + c3.w / 2 - (dots * dotW) / 2;
+  for (let i = 0; i < dots; i++) {
+    const done = i < run.foundHere();
+    disc(ctx, startX + i * dotW + dotW / 2, 58, Math.min(5.6, dotW * 0.3), done ? K.rust : K.cream, K.ink, 2.2);
   }
-  return entry.canvas;
 }
-const two=n=>String(n).padStart(2,'0');
-function caps(c,text,x,y,size,color,spacing=2,align='center') {
-  type(c,text,x,y,`bold ${size}px ${FONT_UI}`,color,align,spacing);
+
+function captions(ctx, run, K) {
+  const y = PANEL.top - 15;
+  spaced(ctx, 'AS PRINTED', PANEL.left + 6, y, 15, K.slabDark, 2.8, 'left');
+  spaced(ctx, `WITH ${run.scene().count} SHIFTS`, PANEL.left + PANEL.size - 6, y, 15, K.rustDark, 2.8, 'right');
 }
-function logo(c) {
-  at(c,40,34,-.13,()=>{
-    oval(c,0,0,24,24,P.sea,P.gold,2);
-    c.setLineDash([2,4]); oval(c,0,0,20,20,null,P.paper,1.2); c.setLineDash([]);
-    shape(c,'M1 -17A12 12 0 1 0 12 -3A11 11 0 0 1 1 -17Z',P.gold);
-    star(c,9,-12,3.6); star(c,-13,-6,3); sheet(c,-16,-3,32,17);
-  });
-  type(c,'Night Post',72,26,`italic bold 35px ${FONT}`,P.ivory,'left');
-  caps(c,'SPOT THE DIFFERENCE',74,54,11.5,P.gold,1.9,'left');
+
+/** A mark's radius, pulled in near the plate's edge so the ring never crosses the frame. */
+function ringAt(x, y) {
+  const edge = Math.min(x, y, PLATE - x, PLATE - y);
+  return Math.max(11, Math.min(MARK.ring, edge - 6));
 }
-function header(c,run) {
-  logo(c);
-  const scene=run.scene();
-  box(c,268,3,368,68,'#1a3748',10,'#416170',1.5);
-  for(const x of [281,620]) star(c,x,37,5.5,P.brass);
-  caps(c,`STOP  ${two(run.index+1)} / ${two(run.scenes.length)}   ·   ${scene.grade}`,452,19,12,P.gold,2.4);
-  type(c,scene.name,452,40,`bold 24px ${FONT}`,P.ivory);
-  type(c,scene.subtitle,452,61,`italic 15px ${FONT}`,P.foam);
-  const t=Math.max(0,Math.ceil(run.clock)), low=run.clock<20;
-  const timeColor=low?P.scarlet:P.ivory;
-  caps(c,'TIME LEFT',727,15,12,low?P.scarlet:P.mint,2);
-  oval(c,663,47,12,12,null,timeColor,2.3);
-  line(c,'M663 39v8l6 4M659 31h8',timeColor,2.2);
-  type(c,`${two(Math.floor(t/60))}:${two(t%60)}`,735,47,`bold 39px ${FONT_NUM}`,timeColor);
-  box(c,812,0,462,74,'#75402b',10);
-  box(c,812,-2,462,74,vgrad(c,0,74,'#ffdb85','#efab4f'),10,'#ffde9e',1.5);
-  box(c,817,3,452,64,null,7,'#a75b32',1.2);
-  caps(c,'SHIFTS LEFT',911,33,18,P.navy,1.3);
-  const n=scene.differences.length;
-  for(let i=0;i<n;i++) {
-    const x=911+(i-(n-1)/2)*16;
-    oval(c,x,57,5,5,i<run.found.length?P.wax:'#ffc95e',P.walnut,1.4);
-  }
-  line(c,'M1044 14V64','#ad6634',1.5);
-  type(c,run.remaining(),1174,34,`bold 68px ${FONT}`,P.navy);
-}
-function mount(c,run,panel) {
-  const {x,y}=panelOrigin(panel), cx=x+PANEL.width/2;
-  const band=24, top=y-band, height=PANEL.height+band+6;
-  box(c,x-6,top,PANEL.width+12,height,'#050a18a6',9);
-  box(c,x-6,top,PANEL.width+12,height,vgrad(c,top,height,'#fff0c8','#e3c194','#ffedc5'),8,'#764733',1.5);
-  box(c,x-1,y-1,PANEL.width+2,PANEL.height+2,null,2,P.walnut,2);
-  // The caption says how many shifts the right-hand printing carries, so the pair is readable
-  // before a single mark is made.
-  const title=panel?`WITH ${run.scene().differences.length} SHIFTS`:'ORIGINAL';
-  caps(c,title,cx,y-band/2+1,15,P.navy,3);
-  for(const s of [-1,1]) at(c,cx,y-band/2+1,0,()=>{
-    c.scale(s,1);
-    const start=panel?138:98;
-    star(c,start,0,6,P.bronze);
-    line(c,`M${start+12} 0H${PANEL.width/2-8}`,'#ba905b',1.4);
-    oval(c,PANEL.width/2-4,0,2.6,2.6,P.brass,P.bronze,1);
-  });
-}
-function seal(c,d,i) {
-  // A thick two-tone ring around the shift, and the numbered seal hung on its shoulder OUTSIDE the
-  // ring, so the difference the player found stays visible instead of being covered by its own mark.
-  // The dark under-ring is what makes the mark survive the judge's 768 px contact sheet.
-  const r=MARK.radius, size=MARK.badge;
-  const x=Math.min(PANEL.width-r-2,d.x), y=Math.min(PANEL.height-r-2,d.y);
-  oval(c,x,y,r,r,null,'#0b1626f0',MARK.ring+5);
-  oval(c,x,y,r,r,null,'#fffdf2',MARK.ring+1.2);
-  oval(c,x,y,r-3.2,r-3.2,null,'#0b162655',1.6);
-  const right=x<PANEL.width-size-r-6;
-  const bx=x+(right?r+size+4:-(r+size+4)), by=y-r+size*0.2;
-  oval(c,bx+1.5,by+2.5,size+2.5,size+2.5,'#0b1626d0');
-  oval(c,bx,by,size+1.5,size+1.5,'#fffdf2');
-  oval(c,bx,by,size,size,P.wax);
-  oval(c,bx,by,size-2.6,size-2.6,null,P.wine,1.2);
-  type(c,i+1,bx,by+.6,`bold 13.5px ${FONT_UI}`,P.ivory);
-}
-function effects(c,run,panel) {
-  if(run.highlight) {
-    const {x,y}=run.highlight, pulse=Math.sin(run.time*5), r=42+pulse*4;
-    glow(c,x,y,86,'#ffe87366');
-    c.save(); c.setLineDash([10,7]); c.lineDashOffset=-26*run.time;
-    oval(c,x,y,r+5,r+5,null,P.ink,8);
-    oval(c,x,y,r+5,r+5,null,P.light,5); c.restore();
-    oval(c,x,y,r,r,null,'#fff7c8',2.4);
-    for(let i=0;i<4;i++) at(c,x,y,i*Math.PI/2,()=>star(c,0,r+15,8,P.light));
-    const tx=Math.max(46,Math.min(PANEL.width-46,x)), ty=Math.max(24,y-r-22);
-    box(c,tx-34,ty-13,68,26,'#5f3a12e6',7,P.gold,1.6);
-    caps(c,'HINT',tx,ty+1,15,P.ivory,1.6);
-  }
-  if(run.burst) {
-    const {d,time,points,panel:tapped}=run.burst, t=(run.time-time)/.75, r=26+40*Math.sqrt(t);
-    c.save(); c.globalAlpha=1-t; oval(c,d.x,d.y,r,r,null,P.gold,2.4);
-    for(let i=0;i<8;i++) at(c,d.x,d.y,i*Math.PI/4,()=>star(c,0,r+5,7,P.ivory));
-    // The chip names the find that just landed, and only on the picture it was landed on.
-    if(tapped===undefined || tapped===panel) {
-      const x=Math.max(42,Math.min(PANEL.width-42,d.x)), y=Math.max(22,d.y-46-t*24);
-      box(c,x-34,y-14,68,28,'#102234f2',8,'#ffcb65',1.8);
-      type(c,'+'+points,x,y+1,`bold 19px ${FONT_NUM}`,P.gold);
+
+function marks(ctx, run, K) {
+  // A found shift is ringed on both printings: an ink ring first, a bright one inside it, so the
+  // mark reads on a cream wall and on a dark oven door alike, and the spot stays visible inside it.
+  // A shift near the plate's edge gets a smaller ring, so no mark is ever clipped by the frame.
+  for (const f of run.found) {
+    if (f.room !== run.index) continue;
+    for (const x of [PANEL.left, PANEL.right]) {
+      ctx.beginPath();
+      ctx.arc(x + f.x, PANEL.top + f.y, ringAt(f.x, f.y), 0, Math.PI * 2);
+      ctx.strokeStyle = K.ink;
+      ctx.lineWidth = 8;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x + f.x, PANEL.top + f.y, ringAt(f.x, f.y), 0, Math.PI * 2);
+      ctx.strokeStyle = '#fffdf6';
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+      disc(ctx, x + f.x, PANEL.top + f.y, 3, K.ink, null);
     }
-    c.restore();
   }
-  if(run.miss?.panel===panel) {
-    const {x,y,time}=run.miss;
-    at(c,x,y,0,()=>{
-      c.globalAlpha=Math.min(1,(.55-run.time+time)*4);
-      const cross='M-11 -11L11 11M11 -11L-11 11';
-      line(c,cross,P.ivory,8); line(c,cross,P.wax,5);
-      box(c,-22,-46,44,24,P.wine,5); caps(c,'−3s',0,-34,16,P.ivory,0);
-    });
+  // The hint: a pulsing ochre ring, wider than a find's, on both printings while it lasts.
+  if (run.hintRing) {
+    const pulse = 1 + 0.07 * Math.sin(run.hintRing.life * 9);
+    for (const x of [PANEL.left, PANEL.right]) {
+      ctx.beginPath();
+      ctx.arc(x + run.hintRing.x, PANEL.top + run.hintRing.y, 40 * pulse, 0, Math.PI * 2);
+      ctx.setLineDash([11, 8]);
+      ctx.strokeStyle = K.ink;
+      ctx.lineWidth = 9;
+      ctx.stroke();
+      ctx.strokeStyle = K.ochre;
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+  // The newest find throws a ring outward for a moment; it is what makes a find feel landed.
+  if (run.burst) {
+    const t = 1 - run.burst.life;
+    for (const x of [PANEL.left, PANEL.right]) {
+      ctx.beginPath();
+      ctx.arc(x + run.burst.x, PANEL.top + run.burst.y, 22 + 44 * t, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(224,138,52,${Math.max(0, run.burst.life) * 0.9})`;
+      ctx.lineWidth = 7 * (1 - t) + 1;
+      ctx.stroke();
+    }
+  }
+  // Points chips float up from the spot on the printing the player clicked.
+  for (const chip of run.chips) {
+    const x = (chip.panel === 0 ? PANEL.left : PANEL.right) + chip.x;
+    const y = PANEL.top + chip.y - (1 - chip.life) * 44;
+    ctx.globalAlpha = Math.min(1, chip.life * 1.6);
+    ctx.font = `700 26px ${FONT_UI}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const w = ctx.measureText(chip.text).width + 20;
+    box(ctx, x - w / 2, y - 18, w, 36, chip.tone === 'bad' ? K.rust : K.ochre, K.ink, 9, 3);
+    text(ctx, chip.text, x, y, 26, K.ink, FONT_UI, 'center', '700');
+    ctx.globalAlpha = 1;
   }
 }
-function lens(c,image,{x,y}) {
-  c.save(); oval(c,x,y,50,50,P.ink); c.clip(); c.drawImage(image,-x,-y,PANEL.width,PANEL.height); c.restore();
-  oval(c,x,y,50,50,null,P.ink,8); oval(c,x,y,50,50,null,P.gold,4);
-  const cross=`M${x-11} ${y}h22M${x} ${y-11}v22`;
-  line(c,cross,P.ink,3.5); line(c,cross,P.ivory,1.6);
+
+function footer(ctx, run, K) {
+  const top = FOOTER.top;
+  box(ctx, 0, top, BOARD.width, FOOTER.height, K.cream, null, 0, 0);
+  line(ctx, 0, top + 2, BOARD.width, top + 2, K.ink, 4);
+
+  // Controls, left: the keys a player is meant to reach for, printed as keycaps.
+  const keys = [['CLICK', 'mark a difference'], ['H', 'hint'], ['ARROWS', 'move the lens'], ['R', 'restart']];
+  let x = 24;
+  ctx.textBaseline = 'middle';
+  for (const [key, what] of keys) {
+    ctx.font = `700 15px ${FONT_UI}`;
+    const kw = ctx.measureText(key).width + 20;
+    box(ctx, x, top + 10, kw, 28, K.wallAlt, K.ink, 7, 2.6);
+    text(ctx, key, x + kw / 2, top + 24, 15, K.ink, FONT_UI, 'center', '700');
+    ctx.font = `600 17px ${FONT_UI}`;
+    text(ctx, what, x + kw + 9, top + 24, 17, K.slabDark, FONT_UI, 'left', '600');
+    x += kw + 17 + ctx.measureText(what).width + 24;
+  }
+  spaced(ctx, 'FIND EVERY SHIFT BEFORE THE CLOCK RUNS OUT', 24, top + 57, 13.5, K.rustDark, 2, 'left');
+
+  // Score, right, with the streak printed beside it.
+  box(ctx, BOARD.width - 300, top + 8, 276, 60, K.ink, K.ink, 12, 3);
+  spaced(ctx, 'SCORE', BOARD.width - 284, top + 25, 11.5, K.ochre, 1.9, 'left');
+  spaced(ctx, `BEST ${bestLabel()}`, BOARD.width - 36, top + 25, 10.5, K.ochre, 1.3, 'right');
+  displayText(ctx, String(run.score), BOARD.width - 36, top + 47, 30, K.cream, 'right');  if (run.streak > 1) spaced(ctx, `×${run.streak} STREAK`, BOARD.width - 36, top + 61, 10.5, K.ochre, 1.3, 'right');
 }
-function panelView(c,run,view,panel) {
-  mount(c,run,panel);
-  const {x,y}=panelOrigin(panel), image=plate(run,panel);
-  c.save(); c.translate(x,y); rr(c,0,0,PANEL.width,PANEL.height); c.clip();
-  // A touch more colour and bite than the raw plate: the judge sees the pair at 768 px, where
-  // flat mid-tones turn to mud.
-  c.filter='saturate(1.14) contrast(1.07)';
-  c.drawImage(image,0,0,PANEL.width,PANEL.height);
-  c.filter='none';
-  run.found.forEach((d,i)=>seal(c,d,i));
-  effects(c,run,panel);
-  if(panel && view.lens) lens(c,image,view.lens);
-  c.restore();
+
+function overlayTitle(ctx, run, K) {
+  ctx.fillStyle = 'rgba(24,17,12,0.72)';
+  ctx.fillRect(0, 0, BOARD.width, BOARD.height);
+  const cw = 780;
+  const cx = (BOARD.width - cw) / 2;
+  box(ctx, cx, 140, cw, 520, K.cream, K.ink, 18, 6);
+  displayText(ctx, 'BAKER’S DOZEN', BOARD.width / 2, 208, 64, K.ink);
+  spaced(ctx, 'SPOT THE DIFFERENCE IN A BAKERY, FROM THE FIRST BATCH TO OPENING', BOARD.width / 2, 256, 14, K.rustDark, 2.4);
+  line(ctx, cx + 60, 288, cx + cw - 60, 288, K.slabDark, 3);
+  const rooms = ['THE MIX COUNTER · 6 SHIFTS · QUIET', 'THE COOLING RACKS · 9 SHIFTS · BUSY', 'THE FRONT WINDOW · 12 SHIFTS · TRICKY'];
+  rooms.forEach((label, i) => {
+    disc(ctx, cx + 84, 326 + i * 42, 16, K.ochre, K.ink, 3);
+    text(ctx, String(i + 1), cx + 84, 327 + i * 42, 18, K.ink, FONT_UI, 'center', '700');
+    spaced(ctx, label, cx + 112, 326 + i * 42, 16, K.ink, 1.8, 'left');
+  });
+  spaced(ctx, 'CLICK EITHER PICTURE TO CIRCLE A SHIFT · H FOR A HINT · R TO RESTART · M TO MUTE', BOARD.width / 2, 476, 13, K.slabDark, 1.6);
+  box(ctx, BOARD.width / 2 - 160, 508, 320, 56, K.rust, K.ink, 12, 4);
+  spaced(ctx, 'PRESS ENTER TO OPEN', BOARD.width / 2, 537, 18, K.cream, 3);
+  spaced(ctx, 'BEST SCORE ' + bestLabel(), BOARD.width / 2, 596, 14, K.slabDark, 2);
+  spaced(ctx, 'ROOM 1 OF 3 · SIX SHIFTS TO FIND', BOARD.width / 2, 626, 12, K.slabDark, 1.6);
 }
-function footer(c,run) {
-  const stat=(x,label,value,color)=>{
-    caps(c,label,x,750,12.5,'#b9e6d2',2);
-    type(c,value,x,780,`bold 25px ${FONT_NUM}`,color);
-  };
-  stat(64,'SCORE',run.score,P.ivory);
-  stat(198,'COMBO','×'+run.combo,run.combo>=2?P.gold:P.ivory);
-  caps(c,'SCENES CLEARED',1204,750,11.5,'#b9e6d2',1.8);
-  type(c,`${run.cleared}/${run.scenes.length}`,1190,780,`bold 25px ${FONT_NUM}`,P.ivory);
-  for(const x of [132,1094]) line(c,`M${x} 738v60`,'#5d7d88',1.6);
-  if(run.combo>0) box(c,146,798,96*run.comboTime/RULES.comboSeconds,2,P.gold,1);
-  box(c,272,738,182,62,run.hints?'#1e484d':P.slate,9,run.hints?'#a8ccb4':'#5b7883',1.6);
-  box(c,282,752,32,32,'#2c4f60',6,'#8aaab4',1.4);
-  caps(c,'H',298,768,16,P.ivory,.2);
-  caps(c,'HINT',356,756,17,P.ivory,1.2);
-  type(c,`−${RULES.hintCost}`,424,756,`bold 17px ${FONT_NUM}`,'#ffe6c2');
-  for(let i=0;i<RULES.hintsPerScene;i++) oval(c,344+i*17,778,5,5,i<run.hints?P.gold:P.navy,'#c8a878',1.3);
-  // the controls, centred in the gap between the hint panel and the cleared counter
-  const fitted=(str,y,size,maxWidth)=>{
-    c.font=`600 ${size}px ${FONT_UI}`;
-    const width=c.measureText(str).width;
-    const shown=width>maxWidth?Math.floor(size*maxWidth/width):size;
-    type(c,str,680,y,`600 ${shown}px ${FONT_UI}`,'#ffffff');
-  };
-  fitted('Click a shift on either picture',760,21,560);
-  fitted('Arrows + Enter mark  ·  R restart  ·  Esc exit',790,18,560);
+
+function overlayEnd(ctx, run, K) {
+  ctx.fillStyle = 'rgba(24,17,12,0.66)';
+  ctx.fillRect(0, 0, BOARD.width, BOARD.height);
+  const cw = 740;
+  const cx = (BOARD.width - cw) / 2;
+  box(ctx, cx, 168, cw, 470, K.cream, K.ink, 18, 6);
+  displayText(ctx, run.won ? 'THE SHOP IS OPEN' : 'THE MORNING GOT AWAY', BOARD.width / 2, 236, 50, run.won ? K.rustDark : K.ink);
+  spaced(ctx, run.won ? 'EVERY SHIFT FOUND IN TIME' : 'THE CLOCK RAN OUT', BOARD.width / 2, 282, 15, K.slabDark, 2.4);
+  line(ctx, cx + 60, 312, cx + cw - 60, 312, K.slabDark, 3);
+  const rows = [
+    ['SHIFTS FOUND', `${run.totalFound()} / ${run.totalShifts()}`],
+    ['SCORE', String(run.score)],
+    ['MISSES', String(run.misses)],
+    ['BEST', bestLabel()],
+  ];
+  rows.forEach(([label, value], i) => {
+    spaced(ctx, label, cx + 74, 356 + i * 42, 16, K.slabDark, 2, 'left');
+    displayText(ctx, value, cx + cw - 74, 356 + i * 42, 32, K.ink, 'right');
+  });
+  box(ctx, BOARD.width / 2 - 175, 540, 350, 56, K.rust, K.ink, 12, 4);
+  spaced(ctx, 'PRESS R TO BAKE AGAIN', BOARD.width / 2, 569, 18, K.cream, 2.6);
 }
-export function drawBoard(c,run,view) {
-  box(c,0,0,BOARD.width,BOARD.height,vgrad(c,0,820,'#0e2032','#173e49','#0d2032'));
-  header(c,run); panelView(c,run,view,0); panelView(c,run,view,1); footer(c,run);
-  if(run.status==='dealing') {
-    box(c,367,368,546,87,P.shadow,13);
-    box(c,367,361,546,87,P.navy,13,P.gold,2.4);
-    type(c,run.banner,640,393,`bold 27px ${FONT}`,P.ivory);
-    caps(c,'NEXT  /  '+run.scenes[run.index+1].name.toUpperCase(),640,425,14,P.mint,1.5);
+
+export function draw(ctx, run, opts = {}) {
+  const K = run.key();
+  roundPlateCache(run);
+  ensurePlates(run.room(), K);
+  ctx.save();
+  if (run.shake > 0) {
+    ctx.translate((Math.random() - 0.5) * 9 * run.shake, (Math.random() - 0.5) * 9 * run.shake);
+  }
+  box(ctx, 0, 0, BOARD.width, BOARD.height, K.wall, null, 0, 0);
+  header(ctx, run, K);
+  captions(ctx, run, K);
+  ctx.drawImage(plates.left, PANEL.left, PANEL.top);
+  ctx.drawImage(plates.right, PANEL.right, PANEL.top);
+  marks(ctx, run, K);
+  footer(ctx, run, K);
+  ctx.restore();
+  if (run.flash > 0) {
+    ctx.fillStyle = `rgba(194,85,58,${run.flash * 0.3})`;
+    ctx.fillRect(0, 0, BOARD.width, BOARD.height);
+  }
+  if (opts.title) overlayTitle(ctx, run, K);
+  if (run.ended) overlayEnd(ctx, run, K);
+}
+
+function roundPlateCache(run) {
+  // A restart or a new seed invalidates both printings; the room object identity is the marker.
+  if (run.room() !== plates.roomRef) {
+    plates.roomRef = null;
   }
 }

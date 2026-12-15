@@ -1,4 +1,4 @@
-// A tiny static server for game/ (Node 22, standard library only), so the night post can be played
+// A tiny static server for game/ (Node 22, standard library only), so the bakery can be played
 // without a build step: `node serve.ts` serves game/ on http://localhost:8080.
 //
 // It sends the MIME types a browser game needs, refuses any path outside game/, and adds a
@@ -42,24 +42,21 @@ createServer((request, response) => {
   if (pathname.endsWith('/')) pathname += 'index.html';
   const file = resolve(join(root, normalize(pathname)));
   if (file !== root && !file.startsWith(root + sep)) {
-    response.writeHead(403).end('forbidden');
+    response.writeHead(403).end('outside the game folder');
     return;
   }
-  let size: number;
   try {
-    const stats = statSync(file);
-    if (!stats.isFile()) throw new Error('not a file');
-    size = stats.size;
+    const stat = statSync(file);
+    if (!stat.isFile()) throw new Error('not a file');
+    response.writeHead(200, {
+      'content-type': MIME[extname(file)] ?? 'application/octet-stream',
+      'content-length': stat.size,
+      'cache-control': 'no-store',
+    });
+    createReadStream(file).pipe(response);
   } catch {
     response.writeHead(404).end('not found');
-    return;
   }
-  response.writeHead(200, {
-    'content-type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
-    'content-length': size,
-    'cache-control': 'no-store',
-  });
-  createReadStream(file).pipe(response);
-}).listen(port, '127.0.0.1', () => {
-  console.log(`Night Post is on http://localhost:${port} — add ?shot=start|play|end&seed=1 for a staged frame`);
+}).listen(port, () => {
+  console.log(`Baker's Dozen is served at http://localhost:${port} — press Ctrl+C to stop.`);
 });

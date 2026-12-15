@@ -1,32 +1,60 @@
-// Each note is frequency in Hz, onset, then ring time in seconds.
-const cues={
-  find:[[660,0,.24],[988,.08,.42]],
-  combo:[[740,0,.2],[988,.07,.29],[1318,.14,.4]],
-  miss:[[196,0,.15],[147,.08,.22]],
-  hint:[[587,0,.42],[880,.12,.48],[587,.27,.25]],
-  scene:[[523,0,.35],[659,.09,.38],[784,.18,.39],[1047,.27,.65]],
-  win:[[523,0,.33],[659,.11,.38],[784,.22,.46],[1047,.33,.64],[1318,.56,.8],[1568,.56,.86]],
-  lose:[[440,0,.34],[392,.17,.4],[330,.33,.48],[220,.53,.9]],
-};
-export function createSound() {
-  let audio;
-  function unlock() {
-    if(!window.AudioContext) return;
-    audio ??= new AudioContext();
-    if(audio.state==='suspended') audio.resume();
-  }
-  function play(name) {
-    if(!audio) return;
-    const now=audio.currentTime;
-    for(const [hz,offset,duration] of cues[name]) {
-      const osc=audio.createOscillator(), envelope=audio.createGain(), start=now+offset;
-      osc.type=name==='miss'?'triangle':'sine'; osc.frequency.value=hz;
-      envelope.gain.setValueAtTime(0,start);
-      envelope.gain.linearRampToValueAtTime(.085,start+.009);
-      envelope.gain.exponentialRampToValueAtTime(.0001,start+duration);
-      osc.connect(envelope).connect(audio.destination);
-      osc.start(start); osc.stop(start+duration);
+// The bakery's small noises, made with the Web Audio API alone: no file, no network. A find is a
+// short two-note chime, a miss a dull knock, a cleared room a rising three-note figure. The context
+// is made on the first gesture, since a browser will not start one before the player touches the
+// page, and every call is silent when there is no audio (a screenshot run, a strict host).
+let ctx = null;
+let muted = false;
+
+export function setMuted(value) {
+  muted = Boolean(value);
+}
+
+function audio() {
+  if (muted) return null;
+  if (ctx === null) {
+    const Ctor = globalThis.AudioContext ?? globalThis.webkitAudioContext;
+    if (!Ctor) return null;
+    try {
+      ctx = new Ctor();
+    } catch {
+      return null;
     }
   }
-  return {unlock,play};
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  return ctx;
+}
+
+function note(freq, at, length, gain, type = 'triangle') {
+  const c = audio();
+  if (!c) return;
+  const osc = c.createOscillator();
+  const amp = c.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, c.currentTime + at);
+  amp.gain.setValueAtTime(0.0001, c.currentTime + at);
+  amp.gain.exponentialRampToValueAtTime(gain, c.currentTime + at + 0.012);
+  amp.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + at + length);
+  osc.connect(amp).connect(c.destination);
+  osc.start(c.currentTime + at);
+  osc.stop(c.currentTime + at + length + 0.02);
+}
+
+/** A find: two notes, higher with the streak, so a run of finds climbs the scale. */
+export function chime(streak = 1) {
+  const step = Math.min(6, streak - 1);
+  note(523.25 * Math.pow(2, step / 12), 0, 0.12, 0.16);
+  note(783.99 * Math.pow(2, step / 12), 0.075, 0.16, 0.12);
+}
+
+export function knock() {
+  note(146.83, 0, 0.12, 0.18, 'sine');
+  note(110, 0.05, 0.16, 0.12, 'sine');
+}
+
+export function fanfare() {
+  [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => note(f, i * 0.1, 0.3, 0.14));
+}
+
+export function blip() {
+  note(392, 0, 0.08, 0.1, 'square');
 }

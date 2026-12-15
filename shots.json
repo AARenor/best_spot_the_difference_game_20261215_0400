@@ -1,5 +1,5 @@
 [
   { "name": "1-cover.jpg", "query": "?shot=start&seed=1" },
   { "name": "2-hunt.jpg", "query": "?shot=play&seed=1" },
-  { "name": "3-shortclock.jpg", "query": "?shot=end&seed=1" }
+  { "name": "3-clock.jpg", "query": "?shot=end&seed=1" }
 ]
