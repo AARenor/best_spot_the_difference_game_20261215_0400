@@ -1,5 +1,8 @@
-// The run's rules and nothing else: which field we are on, what has been
-// found, how the clock moves, when a hint is allowed. No drawing lives here.
+// The run's rules and nothing else: which field we are on, what has been found, how the clock moves,
+// when a hint is allowed. No drawing lives here.
+//
+// One Set of 'index:id' keys is the whole ledger, so a field's tally and the run's tally are read off
+// the same record and a change found in field two can never be counted against field one.
 
 export const CLOCK = {
   perField: 38,
@@ -9,71 +12,43 @@ export const CLOCK = {
   hintsPerField: 2,
 };
 
-const HINT_HOLD = 3.6; // seconds a hint keeps ringing
+// How long a hint keeps ringing on both prints.
+const HINT_HOLD = 3.6;
 
-function changesOf(session) {
-  const field = fieldOf(session);
-  if (!field) return [];
-  // The measured list is the same changes with their boxes, centroids and numbers attached, which is
-  // what a ring, a pop or a hint needs to draw; the raw list is only a fallback for a bare field.
-  if (field.measured && Array.isArray(field.measured.changes)) return field.measured.changes;
-  if (Array.isArray(field.changes)) return field.changes;
-  return [];
-}
-
-function keyOf(session, id) {
-  return session.index + ':' + id;
-}
-
-function isFound(session, change) {
-  return session.found.has(keyOf(session, change.id));
-}
-
-function idOf(entry) {
-  if (entry === null || entry === undefined) return null;
-  if (typeof entry === 'object') return entry.id === undefined ? null : entry.id;
-  return entry;
-}
-
-// Ids, 1-based change numbers, or whole change objects are all accepted.
-function resolveKey(session, entry) {
-  const list = changesOf(session);
-  if (typeof entry === 'number') {
-    const change = list[entry - 1];
-    return change ? keyOf(session, change.id) : null;
-  }
-  const id = idOf(entry);
-  if (id === null) return null;
-  return keyOf(session, id);
-}
-
-function countFound(session, index) {
-  const prefix = index + ':';
-  let count = 0;
-  session.found.forEach((key) => {
-    if (key.indexOf(prefix) === 0) count += 1;
-  });
-  return count;
-}
-
-export function newSession(fields) {
-  const list = Array.isArray(fields) ? fields : [];
+function fieldState() {
   return {
-    index: 0,
-    fields: list,
-    found: new Set(),
     timeLeft: CLOCK.perField,
     hintsLeft: CLOCK.hintsPerField,
     hintsUsed: 0,
-    misses: 0,
-    streak: 0,
-    bestStreak: 0,
     hintAt: 0,
     hintUntil: 0,
     lastFind: null,
     lastFindAt: 0,
     lastMiss: null,
     lastMissAt: 0,
+  };
+}
+
+function keyOf(index, id) {
+  return index + ':' + id;
+}
+
+function changesOf(field) {
+  if (!field) return [];
+  if (Array.isArray(field.changes)) return field.changes;
+  if (field.measured && Array.isArray(field.measured.changes)) return field.measured.changes;
+  return [];
+}
+
+export function newSession(fields) {
+  return {
+    index: 0,
+    fields: Array.isArray(fields) ? fields : [],
+    found: new Set(),
+    ...fieldState(),
+    misses: 0,
+    streak: 0,
+    bestStreak: 0,
     won: false,
     lost: false,
     startedAt: 0,
@@ -86,20 +61,24 @@ export function fieldOf(session) {
 }
 
 export function remaining(session) {
-  return Math.max(0, changesOf(session).length - countFound(session, session.index));
+  const field = fieldOf(session);
+  if (!field) return 0;
+  return Math.max(0, changesOf(field).length - foundCount(session));
 }
 
 export function foundCount(session) {
-  return countFound(session, session.index);
+  const field = fieldOf(session);
+  if (!field) return 0;
+  let count = 0;
+  for (const change of changesOf(field)) {
+    if (session.found.has(keyOf(session.index, change.id))) count++;
+  }
+  return count;
 }
 
 export function totalChanges(session) {
   let total = 0;
-  for (let i = 0; i < session.fields.length; i++) {
-    const field = session.fields[i];
-    if (Array.isArray(field.changes)) total += field.changes.length;
-    else if (field.measured && Array.isArray(field.measured.changes)) total += field.measured.changes.length;
-  }
+  for (const field of session.fields) total += changesOf(field).length;
   return total;
 }
 
@@ -109,39 +88,49 @@ export function totalFound(session) {
 
 export function recordFind(session, change, seconds) {
   if (!change || change.id === undefined) return { remaining: remaining(session), done: false };
-  const key = keyOf(session, change.id);
-  if (session.found.has(key)) return { remaining: remaining(session), done: false };
+  const key = keyOf(session.index, change.id);
+  if (session.won || session.lost || session.found.has(key)) {
+    return { remaining: remaining(session), done: false };
+  }
   session.found.add(key);
+  // A find pays, but the field's clock never runs past the clock it started with.
   session.timeLeft = Math.min(CLOCK.perField, session.timeLeft + CLOCK.findBonus);
-  session.streak += 1;
-  if (session.streak > session.bestStreak) session.bestStreak = session.streak;
+  session.streak++;
+  session.bestStreak = Math.max(session.bestStreak, session.streak);
   session.lastFind = change;
   session.lastFindAt = seconds;
   const left = remaining(session);
   return { remaining: left, done: left === 0 };
 }
 
-export function recordMiss(session, seconds) {
-  session.timeLeft = Math.max(0, session.timeLeft - CLOCK.missCost);
-  session.misses += 1;
-  session.streak = 0;
-  // The point itself is the caller's (it knows where the click landed); the session records when,
-  // and keeps the record so the frame can tell a fresh miss from a stale one.
-  session.lastMiss = { index: session.index, at: seconds };
-  session.lastMissAt = seconds;
+function charge(session, seconds) {
+  session.timeLeft = Math.max(0, session.timeLeft - seconds);
+  if (session.timeLeft === 0) session.lost = true;
   return session.timeLeft;
 }
 
+export function recordMiss(session, seconds) {
+  if (session.won || session.lost) return session.timeLeft;
+  session.misses++;
+  session.streak = 0;
+  // The point on the board is the caller's (it knows where the click landed); the session records
+  // when it happened, which is all a frame needs to fade the cross out.
+  session.lastMiss = { index: session.index, at: seconds };
+  session.lastMissAt = seconds;
+  return charge(session, CLOCK.missCost);
+}
+
 export function spendHint(session, seconds) {
-  if (session.hintsLeft <= 0) return null;
-  const list = changesOf(session);
-  const target = list.find((change) => !isFound(session, change));
+  if (session.won || session.lost || session.hintsLeft <= 0) return null;
+  const field = fieldOf(session);
+  if (!field) return null;
+  const target = changesOf(field).find((change) => !session.found.has(keyOf(session.index, change.id)));
   if (!target) return null;
-  session.hintsLeft -= 1;
-  session.hintsUsed += 1;
-  session.timeLeft = Math.max(0, session.timeLeft - CLOCK.hintCost);
-  session.hintAt = seconds; // the ring starts now and holds for HINT_HOLD
+  session.hintsLeft--;
+  session.hintsUsed++;
+  session.hintAt = seconds;
   session.hintUntil = seconds + HINT_HOLD;
+  charge(session, CLOCK.hintCost);
   return target;
 }
 
@@ -149,58 +138,47 @@ export function tick(session, dt) {
   if (session.won) return 'won';
   if (session.lost) return 'lost';
   if (!session.startedAt) return 'play';
-  session.timeLeft -= dt;
-  if (session.timeLeft <= 0) {
-    session.timeLeft = 0;
-    session.lost = true;
-    return 'lost';
-  }
+  const step = dt > 0 ? dt : 0;
+  if (!step) return 'play';
+  if (charge(session, step) === 0) return 'lost';
   return 'play';
 }
 
 export function settleField(session, seconds) {
   if (session.won) return 'won';
-  if (remaining(session) > 0) return 'play';
+  if (session.lost || remaining(session) !== 0) return 'play';
   session.fieldDoneAt = seconds;
   if (session.index >= session.fields.length - 1) {
     session.won = true;
     return 'won';
   }
-  session.index += 1;
-  session.timeLeft = CLOCK.perField;
-  session.hintsLeft = CLOCK.hintsPerField;
-  session.hintsUsed = 0;
-  session.hintAt = 0;
-  session.hintUntil = 0;
-  session.lastFind = null;
-  session.lastMiss = null;
+  session.index++;
+  // The next field starts with its own clock and its own two hints.
+  Object.assign(session, fieldState());
   return 'advanced';
 }
 
 export function stage(session, fieldIndex, foundIds) {
-  const count = session.fields.length;
-  const index = Math.max(0, Math.min(count - 1, Math.floor(fieldIndex) || 0));
-  session.index = index;
-  session.found = new Set();
-  session.timeLeft = CLOCK.perField;
-  session.hintsLeft = CLOCK.hintsPerField;
-  session.hintsUsed = 0;
-  session.misses = 0;
-  session.streak = 0;
-  session.bestStreak = 0;
-  session.hintAt = 0;
-  session.hintUntil = 0;
-  session.lastFind = null;
-  session.lastFindAt = 0;
-  session.lastMiss = null;
-  session.lastMissAt = 0;
-  session.won = false;
-  session.lost = false;
-  session.fieldDoneAt = 0;
-  const wanted = Array.isArray(foundIds) ? foundIds : [];
-  for (let i = 0; i < wanted.length; i++) {
-    const key = resolveKey(session, wanted[i]);
-    if (key !== null) session.found.add(key);
+  const last = Math.max(0, session.fields.length - 1);
+  const index = Math.min(last, Math.max(0, Math.floor(fieldIndex) || 0));
+  const wanted = new Set(Array.isArray(foundIds) ? foundIds : []);
+  Object.assign(session, fieldState(), {
+    index,
+    misses: 0,
+    streak: 0,
+    bestStreak: 0,
+    won: false,
+    lost: false,
+    fieldDoneAt: 0,
+  });
+  // Only the posed field is rewritten: whether the fields before it count as solved is the caller's
+  // business, because a posed frame can show any field of the run.
+  session.found.clear();
+  const field = session.fields[index];
+  for (const change of changesOf(field)) {
+    if (wanted.has(change.id)) session.found.add(keyOf(index, change.id));
   }
+  // `startedAt` stays the caller's: a posed field is usually a run under way, but the title card is a
+  // stage with nothing found, and only the entry point knows which of the two it is showing.
   return session;
 }

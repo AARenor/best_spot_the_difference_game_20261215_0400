@@ -1,6 +1,7 @@
 // Balloon Rally — the entry point index.html loads. It builds the three fields once (a scene's plan
 // nudged by the seed, then every change measured off the plates), prints each field twice, and turns
 // a click, a key or a staged ?shot= into the state the next frame draws.
+
 import { BOARD, PANELS, PANEL, printAt } from './layout.js';
 import { paintPlan } from './plan.js';
 import { measureChanges, changeAt } from './compare.js';
@@ -26,7 +27,7 @@ const params = new URLSearchParams(location.search);
 
 function intParam(name, fallback) {
   const raw = params.get(name);
-  if (raw === null || raw === '') return fallback;
+  if (raw === null || raw.trim() === '') return fallback;
   const value = Number(raw);
   return Number.isFinite(value) ? Math.trunc(value) : fallback;
 }
@@ -96,12 +97,13 @@ const view = {
   muted: sound.isMuted(),
   pointer: null,
   print: -1,
-  keys: null,
+  pointing: { print: -1, x: 0, y: 0 },
+  probe: null,
   missPoint: null,
   lastMissAt: 0,
 };
 
-const probe = { on: false, print: 0, x: PANEL.w / 2, y: PANEL.h / 2, key: null };
+const probe = { print: 0, x: PANEL.w / 2, y: PANEL.h / 2 };
 const pops = [];
 let hintTarget = null;
 let now = 0;
@@ -153,9 +155,13 @@ function restart() {
   pops.length = 0;
   lostSounded = false;
   lastTick = 0;
-  probe.on = false;
+  probe.print = 0;
+  probe.x = PANEL.w / 2;
+  probe.y = PANEL.h / 2;
   view.pointer = null;
   view.print = -1;
+  view.pointing = { print: -1, x: 0, y: 0 };
+  view.probe = null;
   view.missPoint = null;
   canvas.style.cursor = 'default';
   announceRun();
@@ -190,6 +196,7 @@ function recordHit(change) {
       hintTarget = null;
       pops.length = 0;
       lastTick = 0;
+      view.probe = null;
       sound.playFieldEnd();
     } else if (settled === 'won') {
       sound.playWin();
@@ -245,20 +252,24 @@ canvas.addEventListener('pointermove', (event) => {
   view.print = print;
   if (print < 0) {
     view.pointer = null;
+    view.pointing = { print: -1, x: 0, y: 0 };
     canvas.style.cursor = hitHint(point.x, point.y) ? 'pointer' : 'default';
     return;
   }
   view.pointer = { x: point.x - PANELS[print].x, y: point.y - PANELS[print].y };
+  view.pointing = { print, x: view.pointer.x, y: view.pointer.y };
   canvas.style.cursor = 'none';
 });
 
 canvas.addEventListener('pointerleave', () => {
   view.pointer = null;
   view.print = -1;
+  view.pointing = { print: -1, x: 0, y: 0 };
   canvas.style.cursor = 'default';
 });
 
 canvas.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
   const point = boardPointOf(event);
   if (hitHint(point.x, point.y)) {
     spendAHint();
@@ -279,14 +290,9 @@ function probePosition() {
   return { print: probe.print, x: probe.x, y: probe.y };
 }
 
+// The probe walks 12 px a press, 3 px with shift, and steps across the gutter between the prints.
 function walkProbe(key, fast) {
   const step = fast ? 3 : 12;
-  if (!probe.on) {
-    probe.on = true;
-    probe.key = key;
-    return probePosition();
-  }
-  probe.key = key;
   if (key === 'ArrowLeft') {
     if (probe.x - step < 0 && probe.print === 1) {
       probe.print = 0;
@@ -306,26 +312,27 @@ function walkProbe(key, fast) {
   } else if (key === 'ArrowDown') {
     probe.y = Math.min(PANEL.h, probe.y + step);
   }
-  return probePosition();
+  view.probe = probePosition();
+  return view.probe;
 }
 
 window.addEventListener('keydown', (event) => {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
   const key = event.key;
 
   if (key === 'h' || key === 'H') {
     event.preventDefault();
-    spendAHint();
+    if (!event.repeat) spendAHint();
     return;
   }
   if (key === 'r' || key === 'R') {
     event.preventDefault();
-    restart();
+    if (!event.repeat) restart();
     return;
   }
   if (key === 'm' || key === 'M') {
     event.preventDefault();
-    view.muted = sound.toggle();
-    announce(view.muted ? 'Sound off.' : 'Sound on.');
+    if (!event.repeat) view.muted = sound.toggle();
     return;
   }
   if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown') {
@@ -335,6 +342,7 @@ window.addEventListener('keydown', (event) => {
   }
   if (key === ' ' || key === 'Spacebar' || key === 'Enter') {
     event.preventDefault();
+    if (event.repeat) return;
     if (run.won || run.lost) {
       restart();
       return;
@@ -343,16 +351,15 @@ window.addEventListener('keydown', (event) => {
       startRun();
       return;
     }
-    const at = probe.on ? probePosition() : null;
-    if (at === null) return;
-    searchAt(at.print, at.x, at.y);
+    if (view.probe === null) return;
+    searchAt(view.probe.print, view.probe.x, view.probe.y);
   }
 });
 
 // ---------------------------------------------------------------- staging
 
-// `?shot=` poses one frame and freezes the clock on 2.5 s, so a screenshot is the same image on
-// every run; a played run follows the browser's clock so the hint and the ring move.
+// `?shot=` poses one frame and freezes the clock on 2.5 s, so a screenshot is the same image on every
+// run; a played run follows the browser's clock so the hint and the ring move.
 function stageFromQuery() {
   const fieldNumber = intParam('field', 1) || 1;
   const index = Math.max(0, Math.min(fields.length - 1, fieldNumber - 1));
@@ -392,12 +399,11 @@ function stageFromQuery() {
     run.hintsLeft = 0;
     run.hintsUsed = 2;
   }
-  if (run.index !== 0 || shot === 'play' || shot === 'end') {
-    const field2 = fieldNow();
-    if (field2) {
-      view.title = field2.title;
-      view.kicker = field2.kicker;
-    }
+
+  const staged = fieldNow();
+  if (staged) {
+    view.title = staged.title;
+    view.kicker = staged.kicker;
   }
 }
 
@@ -426,6 +432,7 @@ function step(dt, seconds) {
       hintTarget = null;
       pops.length = 0;
       lastTick = 0;
+      view.probe = null;
       sound.playFieldEnd();
       announceRun();
     } else if (settled === 'won') {
@@ -435,27 +442,32 @@ function step(dt, seconds) {
   }
 }
 
-function drawPrint(index, source) {
+function drawPrint(index, source, changes, seconds) {
   const panel = PANELS[index];
   ctx.save();
   ctx.beginPath();
   ctx.rect(panel.x, panel.y, PANEL.w, PANEL.h);
   ctx.clip();
+  ctx.save();
   ctx.translate(panel.x, panel.y);
   paintPlan(ctx, source);
   ctx.restore();
-}
 
-function drawMarksFor(index, seconds) {
-  const field = fieldNow();
-  if (!field) return;
-  for (const change of field.changes) {
+  for (const change of changes) {
     if (!run.found.has(run.index + ':' + change.id)) continue;
     const fresh = run.lastFind !== null && run.lastFind.id === change.id;
     const age = fresh ? Math.max(0.05, seconds - run.lastFindAt) : 9;
     drawRing(ctx, change, index, { age });
   }
   if (hintTarget && seconds < run.hintUntil) drawHint(ctx, hintTarget, index, seconds - run.hintAt);
+  ctx.restore();
+
+  drawCaption(ctx, panel.x + PANEL.w / 2, panel.y - 13, index === 0 ? 'PRINT ONE' : 'PRINT TWO', {
+    bg: UI.panel,
+    size: 9,
+    spacing: 1.8,
+    height: 15,
+  });
 }
 
 function drawPops(seconds) {
@@ -473,24 +485,15 @@ function drawPops(seconds) {
 function draw(seconds) {
   const field = fieldNow();
   drawHud(ctx, run, view, seconds);
-  drawPrint(0, field.plan);
-  drawPrint(1, patchedPlan(field));
-  for (let print = 0; print < PANELS.length; print++) drawMarksFor(print, seconds);
+  drawPrint(0, field.plan, field.changes, seconds);
+  drawPrint(1, patchedPlan(field), field.changes, seconds);
   drawPops(seconds);
-  for (let print = 0; print < PANELS.length; print++) {
-    drawCaption(ctx, PANELS[print].x + PANEL.w / 2, PANELS[print].y - 13, print === 0 ? 'PRINT ONE' : 'PRINT TWO', {
-      bg: UI.panel,
-      size: 9,
-      spacing: 1.8,
-      height: 15,
-    });
-  }
   if (view.missPoint !== null) {
     const age = seconds - view.lastMissAt;
     if (age <= 0.42) drawMiss(ctx, view.missPoint, Math.max(0, age));
     else view.missPoint = null;
   }
-  if (probe.on && !run.won && !run.lost) drawProbe(ctx, { ...probePosition(), key: probe.key });
+  if (view.probe !== null && !run.won && !run.lost) drawProbe(ctx, view.probe);
   if (!frozen && view.pointer !== null && view.print >= 0) drawCursor(ctx, view.pointer, view.print);
 }
 
