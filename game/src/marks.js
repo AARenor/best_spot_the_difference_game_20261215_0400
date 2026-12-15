@@ -44,14 +44,14 @@ export function drawRing(ctx, change, print, { age = 9 } = {}) {
     const at = -0.72;
     const tabX = cx + Math.cos(at) * (r + 1);
     const tabY = cy + Math.sin(at) * (r + 1);
-    circle(ctx, tabX, tabY, 11);
+    circle(ctx, tabX, tabY, 13.5);
     ctx.fillStyle = CORAL;
     ctx.fill();
     ctx.strokeStyle = UI.ink;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.2;
     ctx.stroke();
     ctx.fillStyle = CREAM;
-    ctx.font = `bold 13px ${TYPE.mono}`;
+    ctx.font = `bold 16px ${TYPE.mono}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(number, tabX, tabY + 0.5);

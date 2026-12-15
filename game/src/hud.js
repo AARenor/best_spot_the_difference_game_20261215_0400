@@ -45,16 +45,16 @@ function counter(ctx, found, total) {
   const { x, y } = COUNTER;
   const left = total - found;
   card(ctx, COUNTER, left ? UI.panel : UI.green);
-  numeral(ctx, left, x + 40, y + 34, 52, left ? UI.coral : UI.ink);
+  numeral(ctx, left, x + 40, y + 34, 56, left ? UI.coral : UI.ink);
   ctx.strokeStyle = UI.soft;
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(x + 78.5, y + 14);
-  ctx.lineTo(x + 78.5, y + 66);
+  ctx.moveTo(x + 80.5, y + 12);
+  ctx.lineTo(x + 80.5, y + 68);
   ctx.stroke();
-  type(ctx, 'STILL HIDDEN', x + 94, y + 26, { size: 17, spacing: 1.5, colour: UI.ink });
-  type(ctx, `${found} OF ${total} FOUND`, x + 94, y + 54, {
-    size: 13, spacing: 1.4, font: TYPE.mono, colour: left ? UI.coral : UI.ink,
+  type(ctx, 'STILL HIDDEN', x + 96, y + 25, { size: 20, spacing: 1.4, colour: UI.ink });
+  type(ctx, `${found} OF ${total} FOUND`, x + 96, y + 55, {
+    size: 15, spacing: 1.2, font: TYPE.mono, colour: left ? UI.coral : UI.ink,
   });
 }
 
@@ -64,7 +64,7 @@ function nameplate(ctx, plate, run) {
   type(ctx, plate.title.toUpperCase(), x + w / 2, y + 30, {
     size: 30, spacing: 1.6, align: 'center',
   });
-  const options = { size: 11, spacing: 2.0, weight: 700, font: TYPE.mono, colour: UI.gold };
+  const options = { size: 14, spacing: 1.6, weight: 700, font: TYPE.mono, colour: UI.gold };
   const half = trackedWidth(ctx, plate.note, options.size, options.spacing, options.weight, options.font) / 2;
   const center = x + w / 2;
   ctx.strokeStyle = RULE;
@@ -112,10 +112,10 @@ function clock(ctx, run, seconds) {
     ctx.stroke();
     ctx.restore();
   }
-  numeral(ctx, Math.ceil(run.timeLeft), cx, cy + 1, 25, colour);
-  type(ctx, 'SECONDS LEFT', x + 84, y + 26, { colour, size: 12, spacing: 1.3, font: TYPE.mono });
-  type(ctx, `+${RULES.findBonus}s a find`, x + 84, y + 50, { size: 11, spacing: 0.3, colour: UI.panel });
-  type(ctx, `-${RULES.missCost}s a miss`, x + 84, y + 66, { size: 11, spacing: 0.3, colour: QUIET });
+  numeral(ctx, Math.ceil(run.timeLeft), cx, cy + 1, 27, colour);
+  type(ctx, 'SECONDS LEFT', x + 88, y + 26, { colour, size: 14, spacing: 1.2, font: TYPE.mono });
+  type(ctx, `+${RULES.findBonus}s a find`, x + 88, y + 50, { size: 13, spacing: 0.2, colour: UI.panel });
+  type(ctx, `-${RULES.missCost}s a miss`, x + 88, y + 67, { size: 13, spacing: 0.2, colour: QUIET });
 }
 
 /** One chip a change, filling coral as it is found, so the ladder reads at a glance. */
@@ -150,7 +150,7 @@ function callLine(ctx, run, plate) {
   ctx.moveTo(STATUS.x, STATUS.y - 6);
   ctx.lineTo(STATUS.x + STATUS.w, STATUS.y - 6);
   ctx.stroke();
-  type(ctx, label, STATUS.x, STATUS.y + STATUS.h / 2, { size: 13, spacing: 1.0, font: TYPE.mono, colour });
+  type(ctx, label, STATUS.x, STATUS.y + STATUS.h / 2, { size: 16, spacing: 0.6, font: TYPE.mono, colour });
 }
 
 /** The card that stands in the footer when the run has not begun, has been lost, or is won. */
@@ -167,8 +167,8 @@ function ribbon(ctx, run) {
   }
   const rect = { x: CHIPS.x, y: CHIPS.y, w: CHIPS.w, h: STATUS.y + STATUS.h - CHIPS.y };
   card(ctx, rect, run.lost ? UI.coral : UI.gold);
-  type(ctx, heading, rect.x + 22, rect.y + 30, { size: 29, spacing: 1.5, colour: UI.ink });
-  type(ctx, line, rect.x + 23, rect.y + 58, { size: 12, spacing: 0.9, font: TYPE.mono, colour: UI.ink });
+  type(ctx, heading, rect.x + 22, rect.y + 30, { size: 32, spacing: 1.4, colour: UI.ink });
+  type(ctx, line, rect.x + 23, rect.y + 60, { size: 14, spacing: 0.5, font: TYPE.mono, colour: UI.ink });
 }
 
 function hintButton(ctx, run, view) {
@@ -182,12 +182,12 @@ function hintButton(ctx, run, view) {
     ctx.lineWidth = 2;
     ctx.stroke();
   }
-  type(ctx, 'HINT', x + 16, y + 22, { size: 19, spacing: 2.2, colour: ink });
+  type(ctx, 'HINT', x + 16, y + 22, { size: 21, spacing: 2.0, colour: ink });
   type(ctx, `[H] ${run.hintsLeft}`, x + w - 16, y + 22, {
-    size: 15, spacing: 1.2, font: TYPE.mono, align: 'right', colour: ink,
+    size: 17, spacing: 1.0, font: TYPE.mono, align: 'right', colour: ink,
   });
   type(ctx, `costs ${RULES.hintCost}s · shows one change`, x + 16, y + 44, {
-    size: 11, spacing: 0.4, colour: armed ? UI.ink : QUIET,
+    size: 13, spacing: 0.1, colour: armed ? UI.ink : QUIET,
   });
   ctx.strokeStyle = armed ? UI.dim : RULE;
   ctx.lineWidth = 1;
@@ -196,7 +196,7 @@ function hintButton(ctx, run, view) {
   ctx.lineTo(x + w - 16, y + 56.5);
   ctx.stroke();
   type(ctx, 'M mutes · R restarts · arrows walk', x + 16, y + 72, {
-    size: 9, spacing: 0.15, font: TYPE.mono,
+    size: 11, spacing: 0, font: TYPE.mono,
     colour: view.muted ? (armed ? UI.coral : UI.rose) : (armed ? UI.ink : QUIET),
   });
 }
