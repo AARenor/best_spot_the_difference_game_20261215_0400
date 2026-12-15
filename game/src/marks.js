@@ -225,13 +225,18 @@ export function drawCaption(ctx, x, y, text, options = {}) {
 }
 
 // The keyboard probe: a gold bracket with a 'SPACE TO SEARCH' tag beneath it, plus a chevron
-// showing the last arrow walk. Painted around the current transform origin.
+// showing the last arrow walk. A key that carries a board point paints there; a bare key (or none)
+// paints around the current transform origin, so the caller can place it with a translate.
 export function drawProbe(ctx, key) {
   const name = key && typeof key === 'object' ? String(key.key || '') : String(key || '');
   const R = 15;
   const arm = 7;
 
   ctx.save();
+  if (key && typeof key === 'object' && typeof key.x === 'number' && typeof key.y === 'number') {
+    const o = originOf(typeof key.print === 'number' ? key.print : 0);
+    ctx.translate(o.x + key.x, o.y + key.y);
+  }
   ctx.strokeStyle = UI.gold;
   ctx.lineWidth = 2.6;
   ctx.lineCap = 'round';

@@ -14,8 +14,10 @@ const HINT_HOLD = 3.6; // seconds a hint keeps ringing
 function changesOf(session) {
   const field = fieldOf(session);
   if (!field) return [];
-  if (Array.isArray(field.changes)) return field.changes;
+  // The measured list is the same changes with their boxes, centroids and numbers attached, which is
+  // what a ring, a pop or a hint needs to draw; the raw list is only a fallback for a bare field.
   if (field.measured && Array.isArray(field.measured.changes)) return field.measured.changes;
+  if (Array.isArray(field.changes)) return field.changes;
   return [];
 }
 
@@ -123,7 +125,9 @@ export function recordMiss(session, seconds) {
   session.timeLeft = Math.max(0, session.timeLeft - CLOCK.missCost);
   session.misses += 1;
   session.streak = 0;
-  session.lastMiss = null;
+  // The point itself is the caller's (it knows where the click landed); the session records when,
+  // and keeps the record so the frame can tell a fresh miss from a stale one.
+  session.lastMiss = { index: session.index, at: seconds };
   session.lastMissAt = seconds;
   return session.timeLeft;
 }
@@ -136,7 +140,7 @@ export function spendHint(session, seconds) {
   session.hintsLeft -= 1;
   session.hintsUsed += 1;
   session.timeLeft = Math.max(0, session.timeLeft - CLOCK.hintCost);
-  session.hintAt = seconds;
+  session.hintAt = target; // the change now ringing on both prints
   session.hintUntil = seconds + HINT_HOLD;
   return target;
 }

@@ -65,8 +65,14 @@ function clonePlan(plan) {
 }
 
 function paint(ctx, plan) {
+  // A painter may leave alpha, a dash or a shadow behind; both plates start clean.
+  ctx.save();
+  if (typeof ctx.setTransform === 'function') ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
   ctx.clearRect(0, 0, PANEL.w, PANEL.h);
   paintPlan(ctx, plan);
+  ctx.restore();
 }
 
 // The bounds, weight and centroid of the pixels where two reads disagree.

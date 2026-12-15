@@ -38,7 +38,10 @@ function fieldOf(session) {
 
 function changesOf(session) {
   const field = fieldOf(session);
-  return (field && field.changes) || [];
+  if (!field) return [];
+  if (field.measured && Array.isArray(field.measured.changes)) return field.measured.changes;
+  if (Array.isArray(field.changes)) return field.changes;
+  return [];
 }
 
 function foundIds(session) {
