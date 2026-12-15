@@ -60,6 +60,38 @@ export function halftone(ctx, x, y, w, h, colour, step, size) {
   ctx.restore();
 }
 
+// The print's own grain, laid over the finished plate so it reads as ink pressed into stock: the
+// seed moves the dust and the halftone's phase, so two seeds are two pulls of the same scene.
+export function grainOverlay(ctx, w, h, room, seed) {
+  const rand = mulberry32(seed ^ 0x85ebca6b);
+  ctx.save();
+  for (let i = 0; i < 1400; i += 1) {
+    const x = rand() * w;
+    const y = rand() * h;
+    const r = 0.4 + rand() * 1.7;
+    ctx.fillStyle = rand() > 0.45 ? room.fibre : room.ink;
+    ctx.globalAlpha = 0.02 + rand() * 0.055;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // short fibres, like the tooth of the paper catching the roller
+  for (let i = 0; i < 90; i += 1) {
+    const x = rand() * w;
+    const y = rand() * h;
+    const len = 4 + rand() * 14;
+    const tilt = rand() * 0.7 - 0.35;
+    ctx.strokeStyle = room.fibre;
+    ctx.globalAlpha = 0.05 + rand() * 0.05;
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + len, y + len * tilt);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 // The print's own edge: a deckle of torn paper and a registration mark, drawn around the panel.
 export function printEdge(ctx, w, h, room) {
   ctx.save();

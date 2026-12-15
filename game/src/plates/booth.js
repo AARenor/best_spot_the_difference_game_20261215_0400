@@ -8,7 +8,7 @@ const PORT = { x: 386, y: 104, w: 132, h: 108 };
 export default {
   key: 'booth',
   diffs: [
-    { id: 'reelswap', label: 'Two reels swapped', kind: 'swap', box: [30, 40, 212, 116] },
+    { id: 'reel', label: 'A reel rehoused', kind: 'swap', box: [102, 76, 64, 66] },
     { id: 'sprocket', label: 'A frame cut out', kind: 'vanish', box: [24, 210, 236, 44] },
     { id: 'lamp', label: 'Lamp arm knocked', kind: 'shift', box: [266, 104, 168, 136] },
     { id: 'knob', label: 'Knob turned', kind: 'turn', box: [196, 322, 56, 60] },
@@ -47,10 +47,10 @@ export default {
       { fill: 'rgba(246,236,214,0.14)', stroke: null },
     );
 
-    // reels on a wall bracket, in the order the plate fixes
+    // reels on a wall bracket: the middle one is a larger reel on the changed print
     shelf(pen, 30, 150, 208);
-    const reels = has('reelswap') ? ['big', 'small', 'big'] : ['small', 'big', 'small'];
-    reels.forEach((size, i) => reel(pen, 66 + i * 68, 108, size === 'big' ? 30 : 20));
+    const reels = [34, has('reel') ? 30 : 20, 34];
+    reels.forEach((size, i) => reel(pen, 66 + i * 68, 108, size));
 
     // a strip of film hanging under them, with one frame cut out on the changed print
     filmStrip(pen, 24, 210, 224, 40, 5);
@@ -89,16 +89,18 @@ export default {
 
     // a switch plate: two positions, the lever on the upper or lower throw
     pen.rect(88, 288, 46, 34, { fill: room.paper, stroke: room.ink, width: 2 });
-    const leverY = has('switch') ? 306 : 296;
+    const leverY = has('switch') ? 310 : 300;
     pen.circle(111, 302, 4, { fill: room.ink, stroke: room.ink, width: 1 });
-    pen.line(111, 302, 111 + (has('switch') ? 8 : -8), leverY, { stroke: room.accent, width: 4 });
+    pen.line(111, 302, 111 + (has('switch') ? 12 : -12), leverY, { stroke: room.accent, width: 5 });
+    pen.circle(111 + (has('switch') ? 12 : -12), leverY, 5, { fill: room.accent, stroke: room.ink, width: 1.8 });
     pen.text(111, 334, 'LAMP', { align: 'center', size: 8, weight: 700, spacing: '1px' });
 
     // a knob on the bench front, with its pointer at one of two angles
     pen.circle(224, 352, 15, { fill: room.paperDeep, stroke: room.ink, width: 2 });
-    const kx = has('knob') ? 224 + 10 : 224;
-    const ky = has('knob') ? 352 - 10 : 352 - 14;
-    pen.line(224, 352, kx, ky, { stroke: room.accent, width: 3.4 });
+    const kx = has('knob') ? 224 + 11 : 224 - 3;
+    const ky = has('knob') ? 352 - 11 : 352 - 15;
+    pen.line(224, 352, kx, ky, { stroke: room.accent, width: 4 });
+    pen.circle(kx, ky, 4, { fill: room.accent, stroke: room.ink, width: 1.6 });
 
     // the calendar: a little card with a ringed date
     pen.rect(446, 220, 70, 66, { fill: room.paper, stroke: room.ink, width: 2 });
@@ -106,7 +108,7 @@ export default {
     pen.flat(450, 224, 8, 8, room.paper);
     pen.flat(504, 224, 8, 8, room.paper);
     pen.text(481, 254, 'DEC', { align: 'center', size: 10, weight: 700, colour: room.inkSoft, spacing: '1px' });
-    pen.text(481, 278, has('date') ? '24' : '14', { align: 'center', size: 20, weight: 700 });
+    pen.text(481, 280, has('date') ? '24' : '14', { align: 'center', size: 26, weight: 700 });
     for (let i = 0; i < 4; i += 1) {
       pen.flat(456 + i * 13, 232, 9, 2, room.ink, 0.5);
     }

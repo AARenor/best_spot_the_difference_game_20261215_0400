@@ -7,8 +7,9 @@
 import { VIEW, PANEL, BAR, LEDGER, boxOnScreen, panelAt, panelOrigin } from './layout.js';
 import { SHELL } from './palette.js';
 import { makePen } from './ink.js';
-import { paintStock, printEdge } from './paper.js';
+import { paintStock, printEdge, grainOverlay } from './paper.js';
 import { PLATE } from './propkit.js';
+import { RUN_SECONDS, COST } from './session.js';
 
 const SERIF = 'Georgia, "Times New Roman", serif';
 const SANS = '"Helvetica Neue", Helvetica, Arial, sans-serif';
@@ -162,7 +163,7 @@ function drawClock(ctx, run) {
   const cx = 1128;
   const cy = 50;
   const r = 34;
-  const share = Math.max(0, Math.min(1, run.seconds / 105));
+  const share = Math.max(0, Math.min(1, run.seconds / RUN_SECONDS));
   const low = share < 0.25;
   ctx.save();
   ctx.fillStyle = '#100d0b';
@@ -207,6 +208,7 @@ function drawPrints(ctx, run, state) {
     paintStock(ctx, PLATE.w, PLATE.h, plate.room, state.seed);
     const pen = makePen(ctx, plate.room);
     plate.paint(pen, (id) => side === 'b' && plate.diffs.some((d) => d.id === id));
+    grainOverlay(ctx, PLATE.w, PLATE.h, plate.room, state.seed);
     printEdge(ctx, PLATE.w, PLATE.h, plate.room);
     ctx.restore();
 
@@ -216,21 +218,21 @@ function drawPrints(ctx, run, state) {
   }
 
   drawMarks(ctx, run);
-  drawFindPop(ctx, run);
+  drawFindPop(ctx, run, state);
   drawMiss(ctx, run);
-  if (run.hintAt && run.scene === 'playing') drawHint(ctx, run);
+  if (run.hintAt && run.scene === 'playing') drawHint(ctx, run, state);
 }
 
 // The find's own beat: a ring that expands off the change on the print just clicked, once per find.
-function drawFindPop(ctx, run) {
+function drawFindPop(ctx, run, state) {
   const find = run.lastFind;
-  if (!find) return;
+  if (!find || state.still) return;
   const age = run.elapsed - find.at;
   if (age < 0 || age > 0.55) return;
   const k = age / 0.55;
   for (const side of ['a', 'b']) {
     const box = boxOnScreen(side, find.box);
-    const r = Math.max(26, Math.hypot(box.w, box.h) / 2 + 6) + k * 26;
+    const r = Math.max(26, Math.max(box.w, box.h) / 2 + 9) + k * 26;
     ctx.save();
     ctx.strokeStyle = `rgba(224,164,92,${(1 - k) * 0.85})`;
     ctx.lineWidth = 4 * (1 - k) + 1;
@@ -271,7 +273,7 @@ function drawMarks(ctx, run) {
     if (!diff) return;
     for (const side of ['a', 'b']) {
       const box = boxOnScreen(side, diff.box);
-      const r = Math.max(26, Math.hypot(box.w, box.h) / 2 + 6);
+      const r = Math.max(26, Math.max(box.w, box.h) / 2 + 9);
       ctx.save();
       ctx.translate(box.cx, box.cy);
       ctx.strokeStyle = 'rgba(12,9,8,0.6)';
@@ -311,10 +313,12 @@ function drawMarks(ctx, run) {
   });
 }
 
-function drawHint(ctx, run) {
+function drawHint(ctx, run, state) {
   const diff = run.plate.diffs.find((d) => d.id === run.hintAt.id);
   if (!diff) return;
-  const pulse = 0.55 + 0.45 * Math.sin(performance.now() / 190);
+  // A still frame has no clock of its own: the hint ring is drawn at a fixed phase so the staged
+  // screenshots are the same picture on every run.
+  const pulse = state.still ? 0.85 : 0.55 + 0.45 * Math.sin(performance.now() / 190);
   for (const side of ['a', 'b']) {
     const box = boxOnScreen(side, diff.box);
     const r = Math.max(32, Math.hypot(box.w, box.h) / 2 + 16 + pulse * 5);
@@ -360,17 +364,20 @@ function drawLedger(ctx, run) {
   const cols = 3;
   const gap = 14;
   const chipW = (w - 44 - gap * (cols - 1)) / cols;
-  const chipH = 26;
-  const startY = y + 42;
+  const chipH = 25;
+  const startY = y + 38;
   plate.diffs.forEach((d, i) => {
     const col = i % cols;
     const row = Math.floor(i / cols);
     const cx = x + 22 + col * (chipW + gap);
-    const cy = startY + row * (chipH + 5);
+    const cy = startY + row * (chipH + 4);
     const found = run.found[run.index].has(d.id);
     ctx.save();
     ctx.fillStyle = found ? 'rgba(224,164,92,0.24)' : 'rgba(0,0,0,0.22)';
     ctx.fillRect(cx, cy, chipW, chipH);
+    if (auditOn) {
+      audit.push({ text: `chip:${d.label}`, x: cx, y: cy + chipH, w: chipW, right: cx + chipW, size: chipH, colour: 'chip', box: { x: cx, y: cy, w: chipW, h: chipH, inner: { x: LEDGER.x, y: LEDGER.y, w: LEDGER.w, h: LEDGER.h } } });
+    }
     ctx.strokeStyle = found ? SHELL.accent : '#3b322b';
     ctx.lineWidth = found ? 1.6 : 1;
     ctx.strokeRect(cx + 0.5, cy + 0.5, chipW - 1, chipH - 1);
@@ -385,7 +392,7 @@ function drawLedger(ctx, run) {
     ctx.fillText(String(i + 1), cx + 15, cy + chipH / 2 + 0.5);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    label(ctx, d.label, cx + 32, cy + 18, 13, found ? SHELL.ink : '#6d6053', 0, SERIF, found ? 600 : 400);
+    label(ctx, d.label, cx + 32, cy + 17, 13, found ? SHELL.ink : '#6d6053', 0, SERIF, found ? 600 : 400);
     if (found) {
       ctx.strokeStyle = SHELL.live;
       ctx.lineWidth = 2.2;
@@ -401,14 +408,14 @@ function drawLedger(ctx, run) {
 }
 
 function drawFooter(ctx, run) {
-  label(ctx, 'Click a change on either print · H hint (−8s) · hold L lens · R restart', 40, VIEW.h - 20, 12, '#6b5d4f', 1.2, SANS, 600);
+  label(ctx, `Click a change on either print · H hint (−${COST.hint}s) · right-drag lens · R restart`, 40, VIEW.h - 14, 12, '#6b5d4f', 1.2, SANS, 600);
   const s = run.scene === 'won' ? 'CLEARED' : run.scene === 'lost' ? 'OUT OF TIME' : run.scene === 'title' ? 'READY' : 'HUNTING';
   ctx.save();
   ctx.font = `700 12px ${SANS}`;
   ctx.letterSpacing = '3px';
   const wid = ctx.measureText(s).width;
   ctx.restore();
-  label(ctx, s, VIEW.w - 40 - wid, VIEW.h - 20, 12, SHELL.accent, 3);
+  label(ctx, s, VIEW.w - 40 - wid, VIEW.h - 14, 12, SHELL.accent, 3);
 }
 
 function drawLens(ctx, run, lens) {
@@ -459,7 +466,7 @@ function drawCard(ctx, run, kind) {
     kind === 'cleared'
       ? [
           `Next up: ${run.plates[run.index].name} — ${run.plates[run.index].diffs.length} changes`,
-          '+20 seconds on the clock for a clean print',
+          '+15 seconds on the clock for a clean print',
         ]
       : kind === 'won'
         ? [`${run.total} changes found · ${run.misses} misses · ${run.clock} left`, `SCORE ${run.score}`]

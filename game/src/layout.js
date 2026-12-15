@@ -11,7 +11,7 @@ export const PANEL = { w: PLATE.w, h: PLATE.h, y: 126, gap: 36, margin: MARGIN }
 PANEL.left = PANEL.margin;
 PANEL.rightX = PANEL.margin + PANEL.w + PANEL.gap;
 
-export const LEDGER = { x: MARGIN, y: 604, w: VIEW.w - MARGIN * 2, h: 126 };
+export const LEDGER = { x: MARGIN, y: 596, w: VIEW.w - MARGIN * 2, h: 128 };
 export const FOOT = { y: 754 };
 
 // A change is "hit" when a click lands in its box grown by this many plate pixels, so a mark on the

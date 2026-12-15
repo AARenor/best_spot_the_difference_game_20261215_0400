@@ -72,11 +72,11 @@ export default {
     curtain(pen, 0, 26, 96, 250, 4);
     curtain(pen, 446, 26, 96, 250, 5);
     if (!has('tie')) {
-      pen.circle(494, 150, 8, { fill: room.accent, stroke: room.ink, width: 2 });
-      pen.line(486, 158, 478, 190, { stroke: room.ink, width: 2.4 });
-      pen.line(494, 158, 500, 192, { stroke: room.ink, width: 2.4 });
-      pen.circle(477, 196, 5, { fill: room.accent, stroke: room.ink, width: 1.6 });
-      pen.circle(501, 198, 5, { fill: room.accent, stroke: room.ink, width: 1.6 });
+      pen.circle(494, 150, 11, { fill: room.accent, stroke: room.ink, width: 2.4 });
+      pen.line(486, 158, 478, 190, { stroke: room.ink, width: 3 });
+      pen.line(494, 158, 500, 192, { stroke: room.ink, width: 3 });
+      pen.circle(477, 196, 6, { fill: room.accentSoft, stroke: room.ink, width: 1.8 });
+      pen.circle(501, 198, 6, { fill: room.accentSoft, stroke: room.ink, width: 1.8 });
     }
 
     // the poster by the aisle, its corner torn away on the changed print
@@ -88,13 +88,18 @@ export default {
       pen.circle(112, 90, 9, { fill: room.paper, stroke: room.ink, width: 1.2 });
     }
 
-    // aisle lights down the left wall: one dead on the changed print
+    // aisle lights down the left wall: one dead on the changed print, its brass hood empty
     for (let i = 0; i < 3; i += 1) {
       const y = 262 + i * 34;
       pen.circle(42, y, 9, { fill: room.accent, stroke: room.ink, width: 2 });
       const dead = has('aisle') && i === 1;
-      pen.circle(42, y, 4, { fill: dead ? room.inkSoft : room.paper, stroke: room.ink, width: 1 });
-      if (!dead) pen.circle(42, y, 18, { fill: 'rgba(246,236,214,0.12)', stroke: null });
+      pen.circle(42, y, 4, { fill: dead ? room.ink : room.paper, stroke: room.ink, width: 1 });
+      if (!dead) {
+        pen.circle(42, y, 18, { fill: 'rgba(246,236,214,0.14)', stroke: null });
+        pen.flat(34, y - 24, 16, 3, room.paper);
+      } else {
+        pen.flat(34, y - 24, 16, 3, room.inkSoft);
+      }
     }
 
     // the usher's torch, laid on the ledge, gone on the changed print

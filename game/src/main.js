@@ -17,7 +17,7 @@ const seedText = (params.get('seed') ?? '1').slice(0, 64);
 const seed = seedFrom(seedText);
 
 const run = new Run(PLATES);
-const state = { lens: null, seed, cursor: null, pop: [] };
+const state = { lens: null, seed, cursor: null, pop: [], still: false };
 const sfx = sound(params.get('sound') !== 'off');
 
 let frozen = false;
@@ -42,26 +42,28 @@ function pose(query) {
     return;
   }
   if (query === 'play') {
-    // the cover: two found on the first plate, one highlighted by a hint, the clock part spent
-    run.index = 0;
-    find('hand');
-    find('moon');
+    // the cover: the picture house, the hardest plate, four found with a fifth held up by a hint
+    run.index = 2;
+    ['hand', 'can', 'frond', 'moon', 'bell'].forEach((id) => run.found[0].add(id));
+    ['reel', 'sprocket', 'lamp', 'knob', 'cup', 'switch', 'date'].forEach((id) => run.found[1].add(id));
+    ['seatswap', 'screen', 'tear', 'exit'].forEach(find);
+    run.score = 1585;
     run.misses = 1;
     run.hints = 1;
-    run.score = 385;
-    run.seconds = 68;
-    run.hintAt = { id: 'frond' };
+    run.seconds = 46;
+    run.hintAt = { id: 'tie' };
     run.hintLeft = 4;
     return;
   }
   if (query === 'end') {
-    // the last plate nearly cleared: eight of nine, the clock nearly run out
-    run.index = 2;
-    ['seatswap', 'armrest', 'screen', 'tie', 'hand', 'torch', 'tear', 'exit'].forEach(find);
-    run.score = 2140;
-    run.misses = 2;
+    // the projection booth six parts cleared of seven and the clock nearly gone
+    run.index = 1;
+    ['hand', 'can', 'frond', 'moon', 'bell'].forEach((id) => run.found[0].add(id));
+    ['reel', 'sprocket', 'lamp', 'knob', 'cup', 'switch'].forEach(find);
+    run.score = 1210;
+    run.misses = 3;
     run.hints = 0;
-    run.seconds = 11;
+    run.seconds = 7;
   }
 }
 
@@ -182,7 +184,10 @@ window.addEventListener('keyup', (event) => {
 // --- boot ----------------------------------------------------------------------------------
 const shot = params.get('shot');
 if (shot) {
+  // A staged frame: nothing ticks, and every animated stroke is drawn at a fixed phase, so the same
+  // query gives the same picture on every run.
   frozen = true;
+  state.still = true;
   pose(shot);
   last = performance.now();
   drawFrame(ctx, run, state);
@@ -196,11 +201,14 @@ if (shot) {
 window.paperMoon = () => ({
   scene: run.scene,
   plate: run.plate.key,
+  accent: run.plate.room.accent,
   remaining: run.remainingHere,
   found: run.foundAll,
   total: run.total,
   clock: run.clock,
   score: run.score,
+  misses: run.misses,
+  hints: run.hints,
   diffs: run.plate.diffs.map((d) => ({ id: d.id, label: d.label, box: d.box, found: run.found[run.index].has(d.id) })),
   plates: run.plates.map((p) => ({ key: p.key, name: p.name, diffs: p.diffs.map((d) => ({ id: d.id, box: d.box })) })),
   panel: { w: PANEL.w, h: PANEL.h, y: PANEL.y },
@@ -212,4 +220,11 @@ window.paperMoonAudit = () => {
   startAudit();
   drawFrame(ctx, run, state);
   return stopAudit();
+};
+
+// A test hook: park the run on one plate with nothing found, for checking a change's own click box.
+window.paperMoonReset = (n) => {
+  run.reset();
+  run.index = Math.max(0, Math.min(PLATES.length - 1, Number(n) || 0));
+  return run.plate.key;
 };

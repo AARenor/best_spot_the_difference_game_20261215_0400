@@ -4,9 +4,12 @@
 
 import { HIT_SLACK } from './layout.js';
 
-export const RUN_SECONDS = 105;
-export const COST = { miss: 5, hint: 8 };
-export const AWARD = { find: 4, plate: 20 };
+// The run's economy, in one place: a 90-second clock, four seconds back for every change found,
+// fifteen for a cleared print, and a find costs nothing while a wrong click costs four and a hint
+// seven. A player who finds a change every five seconds clears the house in under two minutes.
+export const RUN_SECONDS = 90;
+export const COST = { miss: 4, hint: 7 };
+export const AWARD = { find: 4, plate: 15 };
 
 export class Run {
   constructor(plates) {
@@ -52,15 +55,16 @@ export class Run {
     return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
   }
 
-  // A click on either print: the nearest change whose box (grown by a little slack) holds the
-  // point, or a miss. A change already found is not a miss: it costs nothing, so a player who
-  // clicks a ring again is not punished for it.
+  // A click on either print: the smallest change whose box (grown by a little slack) holds the
+  // point, so a small change inside a larger one's box still answers for itself. A change already
+  // found is not a miss: it costs nothing, so a player who clicks a ring again is not punished.
   tap(px, py) {
     if (this.scene !== 'playing') return { hit: null, spent: 0, repeat: false };
-    const diff = this.plate.diffs.find((d) => {
+    const holds = (d) => {
       const [x, y, w, h] = d.box;
       return px >= x - HIT_SLACK && px <= x + w + HIT_SLACK && py >= y - HIT_SLACK && py <= y + h + HIT_SLACK;
-    });
+    };
+    const diff = this.plate.diffs.filter(holds).sort((a, b) => a.box[2] * a.box[3] - b.box[2] * b.box[3])[0];
     if (diff && this.found[this.index].has(diff.id)) return { hit: null, spent: 0, repeat: true };
     if (!diff) {
       this.misses += 1;
@@ -82,8 +86,7 @@ export class Run {
       if (this.index + 1 < this.plates.length) {
         this.index += 1;
         this.seconds += AWARD.plate;
-        this.scene = 'interlude';
-      } else {
+        this.scene = 'interlude';      } else {
         this.scene = 'won';
         this.score += Math.round(Math.max(0, this.seconds) * 12);
         this.solveTime = this.elapsed;
