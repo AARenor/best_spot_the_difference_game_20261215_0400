@@ -1,8 +1,11 @@
-import { PANELS, PANEL, boardPoint } from './layout.js';
+// The marks laid over the prints. A find is a bare coral ring whose number sits in a small tab at its
+// edge, so the change stays visible inside its own ring; a hint is gold and dashed, so it can never be
+// read as a find; a miss is a cross that fades where it was clicked.
+import { PANELS, PANEL } from './layout.js';
 import { UI, TYPE, tracked, trackedWidth, roundRect } from './theme.js';
 
-const CORAL = '#ff5a3c';
-const CREAM = '#fdf6e6';
+const CORAL = '#f0543a';
+const CREAM = '#fff6e4';
 const TAU = Math.PI * 2;
 
 function circle(ctx, x, y, radius) {
@@ -24,31 +27,38 @@ function onPrint(ctx, print, draw) {
   }
 }
 
+/** A found change: a 3 px ring with a cream under-stroke so it reads on both a pale and a dark plate. */
 export function drawRing(ctx, change, print, { age = 9 } = {}) {
   onPrint(ctx, print, () => {
     const { cx, cy, radius: r, number } = change;
-    ctx.globalAlpha *= 0.72 + 0.28 * Math.min(1, Math.max(0, age) / 0.16);
+    ctx.globalAlpha *= 0.74 + 0.26 * Math.min(1, Math.max(0, age) / 0.16);
+    ctx.strokeStyle = UI.ink;
+    ctx.lineWidth = 5.4;
+    circle(ctx, cx, cy, r);
+    ctx.stroke();
     ctx.strokeStyle = CORAL;
     ctx.lineWidth = 3;
     circle(ctx, cx, cy, r);
     ctx.stroke();
-    ctx.lineWidth = 1.5;
-    circle(ctx, cx, cy, r + 5.4);
-    ctx.stroke();
 
-    const x = cx + r * 0.72;
-    const y = cy - r * 0.72;
-    circle(ctx, x, y, 11.5);
+    const at = -0.72;
+    const tabX = cx + Math.cos(at) * (r + 1);
+    const tabY = cy + Math.sin(at) * (r + 1);
+    circle(ctx, tabX, tabY, 11);
     ctx.fillStyle = CORAL;
     ctx.fill();
+    ctx.strokeStyle = UI.ink;
+    ctx.lineWidth = 2;
+    ctx.stroke();
     ctx.fillStyle = CREAM;
     ctx.font = `bold 13px ${TYPE.mono}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(number, x, y + 0.5);
+    ctx.fillText(number, tabX, tabY + 0.5);
   });
 }
 
+/** The ring a fresh find throws outward, so a find is felt as well as seen. */
 export function drawPop(ctx, change, print, t) {
   if (t < 0 || t >= 0.55) return;
   const life = t / 0.55;
@@ -57,36 +67,39 @@ export function drawPop(ctx, change, print, t) {
     ctx.globalAlpha *= 1 - life;
     ctx.strokeStyle = UI.gold;
     ctx.lineWidth = 4 - 2 * life;
-    circle(ctx, change.cx, change.cy, change.radius + 3 + 25 * outward);
+    circle(ctx, change.cx, change.cy, change.radius + 4 + 26 * outward);
     ctx.stroke();
     ctx.lineWidth = 1.5;
-    circle(ctx, change.cx, change.cy, change.radius + 10 + 31 * outward);
+    circle(ctx, change.cx, change.cy, change.radius + 11 + 33 * outward);
     ctx.stroke();
   });
 }
 
+/** A hint: a wide dashed gold ring, pulsing, clearly not the solid coral of a find. */
 export function drawHint(ctx, change, print, t) {
   onPrint(ctx, print, () => {
     const pulse = (1 + Math.sin(t * 7)) / 2;
-    circle(ctx, change.cx, change.cy, change.radius + 7 + 4 * pulse);
-    ctx.globalAlpha *= 0.7 + 0.3 * pulse;
-    ctx.setLineDash([9, 6]);
-    ctx.lineDashOffset = -t * 18;
-    ctx.lineWidth = 4.5;
+    circle(ctx, change.cx, change.cy, change.radius + 8 + 4 * pulse);
+    ctx.globalAlpha *= 0.72 + 0.28 * pulse;
+    ctx.setLineDash([10, 7]);
+    ctx.lineDashOffset = -t * 20;
+    ctx.lineWidth = 5.5;
     ctx.strokeStyle = UI.ink;
     ctx.stroke();
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 3;
     ctx.strokeStyle = UI.gold;
     ctx.stroke();
+    ctx.setLineDash([]);
   });
 }
 
+/** A miss: two strokes crossing where the click landed, gone in under half a second. */
 export function drawMiss(ctx, point, t) {
   if (t < 0 || t >= 0.42) return;
   ctx.save();
   try {
     const { x, y } = point;
-    const r = 5 + 2 * (1 - t / 0.42);
+    const r = 7 + 3 * (1 - t / 0.42);
     ctx.globalAlpha *= 1 - t / 0.42;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -95,16 +108,17 @@ export function drawMiss(ctx, point, t) {
     ctx.moveTo(x + r, y - r);
     ctx.lineTo(x - r, y + r);
     ctx.strokeStyle = CREAM;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 5;
     ctx.stroke();
     ctx.strokeStyle = UI.ink;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.6;
     ctx.stroke();
   } finally {
     ctx.restore();
   }
 }
 
+/** The mouse aim: a ring with four ticks, drawn on both plates so either can be searched. */
 export function drawCursor(ctx, { x, y }, print) {
   onPrint(ctx, print, () => {
     circle(ctx, x, y, 13);
@@ -114,10 +128,10 @@ export function drawCursor(ctx, { x, y }, print) {
       ctx.lineTo(x + dx * 18, y + dy * 18);
     }
     ctx.strokeStyle = UI.ink;
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = 4;
     ctx.stroke();
     ctx.strokeStyle = CREAM;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.8;
     ctx.stroke();
   });
 }
@@ -138,15 +152,16 @@ export function drawCaption(ctx, x, y, text, { bg = CREAM } = {}) {
   }
 }
 
+/** The keyboard aim: corner brackets, so a player without a mouse can walk either plate. */
 export function drawProbe(ctx, key) {
   onPrint(ctx, key.print, () => {
     const { x, y } = key;
     ctx.beginPath();
     for (const dx of [-1, 1]) {
       for (const dy of [-1, 1]) {
-        ctx.moveTo(x + dx * 8, y + dy * 16);
-        ctx.lineTo(x + dx * 16, y + dy * 16);
-        ctx.lineTo(x + dx * 16, y + dy * 8);
+        ctx.moveTo(x + dx * 9, y + dy * 17);
+        ctx.lineTo(x + dx * 17, y + dy * 17);
+        ctx.lineTo(x + dx * 17, y + dy * 9);
       }
     }
     ctx.strokeStyle = UI.ink;
@@ -155,7 +170,7 @@ export function drawProbe(ctx, key) {
     ctx.strokeStyle = UI.gold;
     ctx.lineWidth = 2.5;
     ctx.stroke();
-    const labelX = Math.max(74, Math.min(PANEL.w - 74, x));
-    drawCaption(ctx, labelX, y > 34 ? y - 27 : y + 27, 'SPACE TO SEARCH', { bg: UI.gold });
+    const labelX = Math.max(78, Math.min(PANEL.w - 78, x));
+    drawCaption(ctx, labelX, y > 36 ? y - 28 : y + 28, 'SPACE TO SEARCH', { bg: UI.gold });
   });
 }

@@ -1,44 +1,51 @@
-export const CLOCK = { perField: 38, findBonus: 5, missCost: 4, hintCost: 9, hintsPerField: 2 };
+// One run: three plates, a clock that a find adds to and a miss takes from, and the counters the
+// header reads. The session holds no drawing: it is the rules, so the shot staging can play them
+// forward exactly as a person would.
+export const CLOCK = { perPlate: 46, findBonus: 5, missCost: 5, hintCost: 12, hintsPerPlate: 2 };
 
-function resetField(run) {
-  run.timeLeft = CLOCK.perField;
-  run.hintsLeft = CLOCK.hintsPerField;
+function resetPlate(run) {
+  run.timeLeft = CLOCK.perPlate;
+  run.hintsLeft = CLOCK.hintsPerPlate;
   run.hintAt = null;
   run.hintUntil = 0;
   run.lastFind = null;
   run.lastFindAt = 0;
   run.lastMiss = null;
   run.lastMissAt = 0;
-  run.fieldDoneAt = null;
+  run.plateDoneAt = null;
 }
 
-export function newSession(fields) {
+export function newSession(plates) {
   const run = {
-    index: 0, fields, found: new Set(), hintsUsed: 0, misses: 0,
+    index: 0, plates, found: new Set(), hintsUsed: 0, misses: 0,
     streak: 0, bestStreak: 0, won: false, lost: false, startedAt: 0,
   };
-  resetField(run);
+  resetPlate(run);
   return run;
 }
 
-export function fieldOf(run) {
-  return run.fields[run.index];
+export function plateOf(run) {
+  return run.plates[run.index];
+}
+
+export function keyOf(run, change) {
+  return `${run.index}:${change.id}`;
 }
 
 export function foundCount(run) {
   let count = 0;
-  for (const change of fieldOf(run).changes) {
-    if (run.found.has(`${run.index}:${change.id}`)) count++;
+  for (const change of plateOf(run).changes) {
+    if (run.found.has(keyOf(run, change))) count++;
   }
   return count;
 }
 
 export function remaining(run) {
-  return fieldOf(run).changes.length - foundCount(run);
+  return plateOf(run).changes.length - foundCount(run);
 }
 
 export function totalChanges(run) {
-  return run.fields.reduce((sum, field) => sum + field.changes.length, 0);
+  return run.plates.reduce((sum, plate) => sum + plate.changes.length, 0);
 }
 
 export function totalFound(run) {
@@ -46,28 +53,23 @@ export function totalFound(run) {
 }
 
 export function recordFind(run, change, seconds) {
-  const key = `${run.index}:${change.id}`;
-  if (!run.won && !run.lost && run.timeLeft > 0 && !run.found.has(key)) {
-    run.found.add(key);
-    run.timeLeft = Math.min(CLOCK.perField, run.timeLeft + CLOCK.findBonus);
-    run.streak++;
-    run.bestStreak = Math.max(run.bestStreak, run.streak);
-    run.lastFind = change;
-    run.lastFindAt = seconds;
-    if (run.hintAt?.id === change.id) {
-      run.hintAt = null;
-      run.hintUntil = 0;
-    }
-    const left = remaining(run);
-    if (left === 0) run.fieldDoneAt = seconds;
-    return { remaining: left, done: left === 0 };
+  const key = keyOf(run, change);
+  if (run.won || run.lost || run.timeLeft <= 0 || run.found.has(key)) return;
+  run.found.add(key);
+  run.timeLeft = Math.min(CLOCK.perPlate, run.timeLeft + CLOCK.findBonus);
+  run.streak++;
+  run.bestStreak = Math.max(run.bestStreak, run.streak);
+  run.lastFind = change;
+  run.lastFindAt = seconds;
+  if (run.hintAt?.id === change.id) {
+    run.hintAt = null;
+    run.hintUntil = 0;
   }
-  const left = remaining(run);
-  return { remaining: left, done: left === 0 };
+  if (remaining(run) === 0) run.plateDoneAt = seconds;
 }
 
 export function recordMiss(run, seconds) {
-  if (run.won || run.lost || run.fieldDoneAt !== null || run.timeLeft <= 0) return run.timeLeft;
+  if (run.won || run.lost || run.plateDoneAt !== null || run.timeLeft <= 0) return run.timeLeft;
   run.timeLeft = Math.max(0, run.timeLeft - CLOCK.missCost);
   run.streak = 0;
   run.lastMiss = ++run.misses;
@@ -77,7 +79,7 @@ export function recordMiss(run, seconds) {
 
 export function spendHint(run, seconds) {
   if (run.won || run.lost || run.hintsLeft === 0 || run.timeLeft <= 0) return null;
-  const change = fieldOf(run).changes.find(({ id }) => !run.found.has(`${run.index}:${id}`));
+  const change = plateOf(run).changes.find(({ id }) => !run.found.has(`${run.index}:${id}`));
   if (!change) return null;
   run.timeLeft = Math.max(0, run.timeLeft - CLOCK.hintCost);
   run.hintsLeft--;
@@ -90,7 +92,7 @@ export function spendHint(run, seconds) {
 export function tick(run, dt) {
   if (run.won) return 'won';
   if (run.lost) return 'lost';
-  if (run.fieldDoneAt === null) run.timeLeft = Math.max(0, run.timeLeft - Math.max(0, dt));
+  if (run.plateDoneAt === null) run.timeLeft = Math.max(0, run.timeLeft - Math.max(0, dt));
   if (run.timeLeft === 0) {
     run.lost = true;
     return 'lost';
@@ -98,32 +100,33 @@ export function tick(run, dt) {
   return 'play';
 }
 
-export function settleField(run, seconds) {
+export function settlePlate(run, seconds) {
   if (run.won) return 'won';
   if (run.lost || remaining(run) !== 0) return 'play';
-  if (run.index === run.fields.length - 1) {
-    run.fieldDoneAt ??= seconds;
+  if (run.index === run.plates.length - 1) {
+    run.plateDoneAt ??= seconds;
     run.won = true;
     return 'won';
   }
   run.index++;
-  resetField(run);
+  resetPlate(run);
   return 'advanced';
 }
 
-export function stage(run, fieldIndex, foundIds) {
-  run.index = fieldIndex;
+/** Put the run on a plate with a chosen set of finds already recorded, for a staged frame. */
+export function stage(run, plateIndex, foundIds) {
+  run.index = plateIndex;
   run.found.clear();
   run.hintsUsed = run.misses = run.streak = run.bestStreak = 0;
   run.won = run.lost = false;
-  resetField(run);
-  for (let index = 0; index < fieldIndex; index++) {
-    for (const { id } of run.fields[index].changes) run.found.add(`${index}:${id}`);
+  resetPlate(run);
+  for (let index = 0; index < plateIndex; index++) {
+    for (const { id } of run.plates[index].changes) run.found.add(`${index}:${id}`);
   }
   const ids = new Set(foundIds);
-  for (const change of fieldOf(run).changes) {
+  for (const change of plateOf(run).changes) {
     if (!ids.has(change.id)) continue;
-    run.found.add(`${fieldIndex}:${change.id}`);
+    run.found.add(`${plateIndex}:${change.id}`);
     run.lastFind = change;
     run.streak++;
   }
