@@ -1,527 +1,181 @@
-// The board: header, two picture frames side by side, the found marks, the lens, the banners and
-// the footer. It reads a run's state and draws it; it never changes a rule.
-import { BOARD, FONT, FONT_NUM, FONT_UI, LABEL, MARK, PALETTE, PANEL, RULES } from './config.js';
-import { glow } from './props.js';
-import { STATUS_LOST, STATUS_PLAY, STATUS_WON } from './rules.js';
+import { BOARD,PANEL,LABEL,MARK,PALETTE as P,FONT,FONT_UI,FONT_NUM,RULES } from './config.js';
+import { at,box,flecks,glow,line,oval,rr,shape,sheet,star,type,vgrad } from './props.js';
 
-/** Where a panel's top-left corner sits on the board. */
-export function panelOrigin(panel) {
-  return { x: PANEL.left + panel * (PANEL.width + PANEL.gap), y: PANEL.top };
-}
-
-/** The board point under a pointer position in canvas pixels (the canvas is scaled to the window). */
-export function boardPoint(canvas, clientX, clientY) {
-  const rect = canvas.getBoundingClientRect();
-  const scale = Math.min(rect.width / BOARD.width, rect.height / BOARD.height);
-  const offsetX = (rect.width - BOARD.width * scale) / 2;
-  const offsetY = (rect.height - BOARD.height * scale) / 2;
+const origins=[0,1].map(i=>({x:PANEL.left+i*(PANEL.width+PANEL.gap),y:PANEL.top}));
+export function panelOrigin(panel) { return origins[panel]; }
+export function boardPoint(canvas,clientX,clientY) {
+  const rect=canvas.getBoundingClientRect();
+  const scale=Math.min(rect.width/BOARD.width,rect.height/BOARD.height);
   return {
-    x: (clientX - rect.left - offsetX) / scale,
-    y: (clientY - rect.top - offsetY) / scale,
+    x:(clientX-rect.left-rect.width/2)/scale+BOARD.width/2,
+    y:(clientY-rect.top-rect.height/2)/scale+BOARD.height/2,
   };
 }
-
-/** Which panel a board point falls in, and where in that picture: null when it misses both. */
 export function picturePoint(board) {
-  for (const panel of [0, 1]) {
-    const origin = panelOrigin(panel);
-    const x = board.x - origin.x;
-    const y = board.y - origin.y;
-    if (x >= 0 && y >= 0 && x < PANEL.width && y < PANEL.height) return { panel, x, y };
+  for(let panel=0;panel<2;panel++) {
+    const o=panelOrigin(panel), x=board.x-o.x, y=board.y-o.y;
+    if(x>=0 && x<PANEL.width && y>=0 && y<PANEL.height) return {x,y,panel};
   }
   return null;
 }
 
-function clockText(seconds) {
-  const whole = Math.max(0, Math.ceil(seconds));
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
-}
-
-/** The header: the game's name, the scene on the table, and the clock with the shifts left. */
-function drawHeader(ctx, run) {
-  const state = run.state;
-  const scene = run.scene();
-  ctx.save();
-  ctx.fillStyle = 'rgba(8, 13, 18, 0.78)';
-  ctx.fillRect(0, 0, BOARD.width, 96);
-  ctx.fillStyle = PALETTE.brass;
-  ctx.fillRect(0, 94, BOARD.width, 2);
-
-  ctx.textAlign = 'left';
-  ctx.fillStyle = PALETTE.cream;
-  ctx.font = `600 34px ${FONT}`;
-  ctx.fillText('Night Post', 24, 44);
-  ctx.fillStyle = PALETTE.muted;
-  ctx.font = `11px ${FONT_UI}`;
-  ctx.letterSpacing = '2.5px';
-  ctx.fillText('SPOT THE DIFFERENCE', 26, 70);
-  ctx.letterSpacing = '0px';
-
-  // the scene card: number, name, subtitle
-  const cardX = 368;
-  const cardW = 486;
-  ctx.fillStyle = 'rgba(227, 173, 70, 0.12)';
-  ctx.fillRect(cardX, 16, cardW, 66);
-  ctx.fillStyle = PALETTE.brass;
-  ctx.fillRect(cardX, 16, 3, 66);
-  ctx.fillStyle = PALETTE.brass;
-  ctx.font = `600 11px ${FONT_UI}`;
-  ctx.letterSpacing = '2px';
-  ctx.fillText(`SCENE ${state.index + 1} OF ${state.scenes.length}`, cardX + 18, 38);
-  ctx.letterSpacing = '0px';
-  ctx.fillStyle = PALETTE.cream;
-  ctx.font = `600 24px ${FONT}`;
-  const nameRoom = cardW - 36;
-  let nameSize = 24;
-  while (ctx.measureText(scene.name).width > nameRoom && nameSize > 15) {
-    nameSize -= 1;
-    ctx.font = `600 ${nameSize}px ${FONT}`;
+// Keep the pair at double resolution, so the lens can draw directly from the
+// original art. Marks and feedback never get baked into either printing.
+const plates=[];
+function plate(run,panel) {
+  const scene=run.scene();
+  let entry=plates[panel];
+  if(!entry) {
+    const canvas=document.createElement('canvas');
+    canvas.width=PANEL.width*2; canvas.height=PANEL.height*2;
+    entry=plates[panel]={canvas,ctx:canvas.getContext('2d',{alpha:false})};
   }
-  ctx.fillText(scene.name, cardX + 18, 64);
-  ctx.fillStyle = PALETTE.muted;
-  ctx.font = `11px ${FONT_UI}`;
-  ctx.textAlign = 'right';
-  ctx.fillText(scene.subtitle, cardX + cardW - 16, 38);
-
-  // the clock and the number left: the counter is the widest thing in the header, because a player
-  // reads "how many remain" before anything else
-  const remaining = run.remaining();
-  const urgent = state.clock <= 20;
-  const clockX = 866;
-  ctx.fillStyle = urgent ? 'rgba(232, 102, 74, 0.18)' : 'rgba(255, 255, 255, 0.06)';
-  ctx.fillRect(clockX, 16, 122, 66);
-  if (urgent) {
-    ctx.strokeStyle = 'rgba(232, 102, 74, 0.7)';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(clockX + 0.75, 16.75, 120.5, 64.5);
+  if(entry.scene!==scene || entry.seed!==run.seed) {
+    const c=entry.ctx;
+    c.save(); c.scale(2,2); scene.draw(c,panel); flecks(c,run.seed,36000);
+    const shade=c.createRadialGradient(305,296,235,305,296,428);
+    shade.addColorStop(0,'#090d2000'); shade.addColorStop(1,'#06082061');
+    box(c,0,0,610,610,shade); c.restore();
+    entry.scene=scene; entry.seed=run.seed;
   }
-  ctx.textAlign = 'center';
-  ctx.fillStyle = urgent ? 'rgba(232, 102, 74, 0.9)' : PALETTE.muted;
-  ctx.font = `600 10px ${FONT_UI}`;
-  ctx.letterSpacing = '1.6px';
-  ctx.fillText('CLOCK', clockX + 61, 33);
-  ctx.letterSpacing = '0px';
-  ctx.fillStyle = urgent ? PALETTE.bad : PALETTE.cream;
-  ctx.font = `600 28px ${FONT_NUM}`;
-  ctx.fillText(clockText(state.clock), clockX + 61, 68);
-
-  const leftX = 1000;
-  ctx.fillStyle = remaining === 0 ? 'rgba(143, 214, 162, 0.2)' : 'rgba(227, 173, 70, 0.22)';
-  ctx.fillRect(leftX, 12, 256, 72);
-  ctx.fillStyle = remaining === 0 ? PALETTE.good : PALETTE.brass;
-  ctx.fillRect(leftX, 12, 4, 72);
-  ctx.textAlign = 'left';
-  ctx.fillStyle = remaining === 0 ? PALETTE.good : PALETTE.brass;
-  ctx.font = `700 52px ${FONT_NUM}`;
-  ctx.fillText(String(remaining), leftX + 18, 74);
-  ctx.fillStyle = PALETTE.cream;
-  ctx.font = `600 15px ${FONT_UI}`;
-  ctx.letterSpacing = '1.6px';
-  const digits = String(remaining).length;
-  ctx.fillText(remaining === 1 ? 'SHIFT LEFT' : 'SHIFTS LEFT', leftX + 30 + digits * 31, 56);
-  ctx.fillStyle = PALETTE.muted;
-  ctx.font = `12px ${FONT_UI}`;
-  ctx.letterSpacing = '0px';
-  ctx.fillText(`scene ${state.index + 1} of ${state.scenes.length}`, leftX + 30 + digits * 31, 74);
-  ctx.restore();
+  return entry.canvas;
 }
-
-/** The scene's picture, clipped into the frame, plus its grain and vignette. */
-function drawPicture(ctx, scene, origin, variant) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(origin.x, origin.y, PANEL.width, PANEL.height);
-  ctx.clip();
-  ctx.translate(origin.x, origin.y);
-  scene.draw(ctx, variant);
-  // the print house's grade: a warm wash from the lamp corner and a soft vignette, the same on
-  // both plates, so the pair still reads as one printing
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.fillStyle = 'rgba(120, 88, 44, 0.10)';
-  ctx.fillRect(0, 0, PANEL.width, PANEL.height);
-  ctx.fillStyle = glow(ctx, 300, 240, 430, 'rgba(255, 214, 150, 0.10)', 'rgba(255, 214, 150, 0)');
-  ctx.fillRect(0, 0, PANEL.width, PANEL.height);
-  ctx.restore();
-  ctx.save();
-  const vignette = glow(ctx, PANEL.width / 2, PANEL.height / 2, PANEL.width * 0.78, 'rgba(0, 0, 0, 0)', 'rgba(4, 8, 12, 0.42)');
-  ctx.fillStyle = vignette;
-  ctx.fillRect(0, 0, PANEL.width, PANEL.height);
-  ctx.restore();
-  ctx.restore();
+const two=n=>String(n).padStart(2,'0');
+function caps(c,text,x,y,size,color,spacing=2,align='center') {
+  type(c,text,x,y,`bold ${size}px ${FONT_UI}`,color,align,spacing);
 }
-
-/** The frame around a picture and the small caps label above it. */
-function drawFrame(ctx, scene, panel, hovered) {
-  const origin = panelOrigin(panel);
-  ctx.save();
-  ctx.fillStyle = 'rgba(4, 8, 11, 0.55)';
-  ctx.fillRect(origin.x + 6, origin.y + 8, PANEL.width, PANEL.height);
-  ctx.fillStyle = PALETTE.paper;
-  ctx.fillRect(origin.x - 8, origin.y - 8, PANEL.width + 16, PANEL.height + 16);
-  ctx.fillStyle = '#d9c8a4';
-  ctx.fillRect(origin.x - 8, origin.y + PANEL.height + 4, PANEL.width + 16, 4);
-  ctx.restore();
-
-  // the label: ORIGINAL above the left frame, the shifted one named above the right
-  ctx.save();
-  ctx.textAlign = 'left';
-  ctx.font = `600 14px ${FONT_UI}`;
-  ctx.letterSpacing = '2.5px';
-  ctx.fillStyle = PALETTE.cream;
-  ctx.fillText(panel === 0 ? 'ORIGINAL' : 'WITH THE SHIFTS', origin.x, LABEL.top + 18);
-  ctx.letterSpacing = '0px';
-  const count = scene.differences.length;
-  ctx.textAlign = 'right';
-  ctx.font = `600 13px ${FONT_UI}`;
-  ctx.fillStyle = hovered ? PALETTE.brass : PALETTE.muted;
-  ctx.fillText(panel === 0 ? 'the plate as printed' : `${count} shifts made`, origin.x + PANEL.width, LABEL.top + 18);
-  ctx.restore();
+function logo(c) {
+  at(c,56,48,-.13,()=>{
+    oval(c,0,0,34,34,P.sea,P.gold,2);
+    c.setLineDash([2,4]); oval(c,0,0,30,30,null,P.paper,1.3); c.setLineDash([]);
+    shape(c,'M1 -24A16 16 0 1 0 16 -4A15 15 0 0 1 1 -24Z',P.gold);
+    star(c,12,-16,5); star(c,-18,-9,4); sheet(c,-21,-3,42,24);
+  });
+  type(c,'Night Post',106,38,`italic bold 46px ${FONT}`,P.ivory,'left');
+  caps(c,'SPOT THE DIFFERENCE',108,75,12,P.gold,1.7,'left');
 }
-
-/** One found difference: a numbered wax seal hung on the ring's shoulder, so the spot stays visible. */
-function drawSeal(ctx, origin, index, diff, age) {
-  // keep the whole mark inside the picture, so a shift near an edge is not half cut off
-  const margin = MARK.radius + MARK.badge + 6;
-  const cx = origin.x + Math.max(margin, Math.min(PANEL.width - margin, diff.x));
-  const cy = origin.y + Math.max(margin, Math.min(PANEL.height - margin, diff.y));
-  const grow = Math.min(1, 1.35 - age * 0.35);
-  ctx.save();
-  ctx.translate(cx, cy);
-  // the burst: a ring that expands just after the find
-  if (age > 0) {
-    ctx.strokeStyle = `rgba(255, 196, 107, ${Math.min(0.9, age * 1.6)})`;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.arc(0, 0, MARK.radius + (0.6 - Math.min(0.6, age)) * 40, 0, Math.PI * 2);
-    ctx.stroke();
+function header(c,run) {
+  logo(c);
+  const scene=run.scene();
+  box(c,332,9,425,78,'#1a3748',10,'#416170',1.5);
+  for(const x of [349,740]) star(c,x,48,7,P.brass);
+  caps(c,`SCENE  ${two(run.index+1)} / ${two(run.scenes.length)}`,545,24,13,P.gold,2.4);
+  type(c,scene.name,545,49,`bold 26px ${FONT}`,P.ivory);
+  type(c,scene.subtitle,545,73,`italic 17px ${FONT}`,P.foam);
+  const t=Math.ceil(run.clock), timeColor=run.clock<20?P.scarlet:P.ivory;
+  caps(c,'TIME LEFT',871,23,13,run.clock<20?P.scarlet:P.mint);
+  oval(c,797,56,15,15,null,timeColor,2.5);
+  line(c,'M797 46v10l7 5M793 37h8',timeColor,2.6);
+  type(c,`${two(Math.floor(t/60))}:${two(t%60)}`,889,60,`bold 46px ${FONT_NUM}`,timeColor);
+  box(c,982,10,286,80,'#75402b',10);
+  box(c,982,8,286,78,vgrad(c,8,78,'#ffdb85','#efab4f'),10,'#ffde9e',1.5);
+  box(c,987,13,276,68,null,7,'#a75b32',1.2);
+  caps(c,'SHIFTS LEFT',1075,40,19,P.navy,1.35);
+  const n=scene.differences.length;
+  for(let i=0;i<n;i++) {
+    const x=1074+(i-(n-1)/2)*14;
+    oval(c,x,63,4.2,4.2,i<run.found.length?P.wax:'#ffde91',P.walnut,1.4);
   }
-  ctx.scale(grow, grow);
-  // ring: a pale line and a red hairline, thin enough to leave the difference itself showing
-  ctx.strokeStyle = 'rgba(255, 246, 214, 0.92)';
-  ctx.lineWidth = MARK.ring;
-  ctx.beginPath();
-  ctx.arc(0, 0, MARK.radius, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(216, 80, 47, 0.8)';
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  ctx.arc(0, 0, MARK.radius + 3.5, 0, Math.PI * 2);
-  ctx.stroke();
-  // the seal rides the ring's upper-right shoulder, clear of the difference
-  const bx = MARK.radius * 0.72;
-  const by = -MARK.radius * 0.72;
-  ctx.fillStyle = 'rgba(10, 16, 22, 0.55)';
-  ctx.beginPath();
-  ctx.arc(bx + 0.8, by + 1.2, MARK.badge, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = PALETTE.seal;
-  ctx.beginPath();
-  ctx.arc(bx, by, MARK.badge, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(255, 240, 214, 0.32)';
-  ctx.beginPath();
-  ctx.arc(bx - 2, by - 2.5, MARK.badge - 3.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#fdf3dd';
-  ctx.font = `700 13px ${FONT_NUM}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(index + 1), bx, by + 0.5);
-  ctx.restore();
+  line(c,'M1158 21V73','#ad6634',1.5);
+  type(c,run.remaining(),1210,49,`bold 76px ${FONT}`,P.navy);
 }
-
-/** The hint ring: a dashed brass circle that pulses while the hint lasts. */
-function drawHint(ctx, origin, diff, timer) {
-  const pulse = 1 + 0.08 * Math.sin(timer * 10);
-  ctx.save();
-  ctx.translate(origin.x + diff.x, origin.y + diff.y);
-  ctx.scale(pulse, pulse);
-  ctx.strokeStyle = 'rgba(255, 214, 130, 0.95)';
-  ctx.lineWidth = 2.4;
-  ctx.setLineDash([6, 5]);
-  ctx.beginPath();
-  ctx.arc(0, 0, MARK.radius + 10, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.restore();
+function mount(c,panel) {
+  const {x,y}=panelOrigin(panel), cx=x+PANEL.width/2;
+  box(c,x-7,LABEL.top+2,624,649,'#050a18a6',9);
+  box(c,x-7,LABEL.top-4,624,649,vgrad(c,96,649,'#fff0c8','#e3c194','#ffedc5'),8,'#764733',1.5);
+  box(c,x-1,y-1,612,612,null,2,P.walnut,2);
+  const title=panel?'WITH THE SHIFTS':'ORIGINAL';
+  caps(c,title,cx,LABEL.top+12,15,P.navy,3);
+  for(const s of [-1,1]) at(c,cx,112,0,()=>{
+    c.scale(s,1);
+    const start=panel?121:82;
+    star(c,start,0,6,P.bronze);
+    line(c,`M${start+12} 0H280`,'#ba905b',1.4);
+    oval(c,290,0,2.6,2.6,P.brass,P.bronze,1);
+  });
 }
-
-/** A miss: two short strokes and a red wash where the tap landed. */
-function drawMiss(ctx, run) {
-  const state = run.state;
-  if (state.flash <= 0) return;
-  const origin = panelOrigin(state.flashAt.panel);
-  const cx = origin.x + state.flashAt.x;
-  const cy = origin.y + state.flashAt.y;
-  const alpha = Math.min(1, state.flash * 2.2);
-  ctx.save();
-  ctx.fillStyle = `rgba(232, 102, 74, ${alpha * 0.18})`;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 30, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = `rgba(232, 102, 74, ${alpha})`;
-  ctx.lineWidth = 3;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(cx - 11, cy - 11);
-  ctx.lineTo(cx + 11, cy + 11);
-  ctx.moveTo(cx + 11, cy - 11);
-  ctx.lineTo(cx - 11, cy + 11);
-  ctx.stroke();
-  ctx.restore();
+function seal(c,d,i) {
+  const r=MARK.radius;
+  // Inset the ring for the broom at the very edge of the print.
+  const x=Math.min(PANEL.width-r+1,d.x);
+  oval(c,x,d.y,r,r,null,'#142335bb',MARK.ring+3.4);
+  oval(c,x,d.y,r,r,null,'#fff8df',MARK.ring);
+  const bx=x+(x>570?-17:17), by=d.y-17, size=MARK.badge+3;
+  oval(c,bx+1,by+2,size+1,size+1,P.shadow);
+  oval(c,bx,by,size,size,P.wax,P.ivory,1.8);
+  oval(c,bx,by,size-2.6,size-2.6,null,P.wine,1.4);
+  type(c,i+1,bx,by+.6,`bold 14px ${FONT_UI}`,P.ivory);
 }
-
-/** The lens: a second look at the spot under the keyboard's cursor, drawn over the right frame. */
-function drawLens(ctx, run, lens) {
-  if (!lens) return;
-  const origin = panelOrigin(1);
-  const cx = origin.x + lens.x;
-  const cy = origin.y + lens.y;
-  const zoom = 1.8;
-  const radius = 56;
-  if (cx < origin.x - radius || cx > origin.x + PANEL.width + radius) return;
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.clip();
-  ctx.translate(cx, cy);
-  ctx.scale(zoom, zoom);
-  ctx.translate(-lens.x, -lens.y);
-  run.scene().draw(ctx, 1);
-  ctx.restore();
-  ctx.save();
-  ctx.strokeStyle = 'rgba(10, 16, 22, 0.5)';
-  ctx.lineWidth = 8;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius + 4, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.strokeStyle = PALETTE.brass;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(255, 246, 214, 0.45)';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(cx - 9, cy);
-  ctx.lineTo(cx + 9, cy);
-  ctx.moveTo(cx, cy - 9);
-  ctx.lineTo(cx, cy + 9);
-  ctx.stroke();
-  ctx.restore();
-}
-
-/** The banner across the middle of the board: a scene cleared, or a scene dealt. */
-function drawBanner(ctx, run) {
-  const state = run.state;
-  if (state.banner <= 0) return;
-  const alpha = Math.min(1, state.banner * 2.4);
-  const y = PANEL.top + PANEL.height / 2;
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = 'rgba(8, 13, 18, 0.82)';
-  ctx.fillRect(0, y - 44, BOARD.width, 88);
-  ctx.fillStyle = PALETTE.brass;
-  ctx.fillRect(0, y - 44, BOARD.width, 2);
-  ctx.fillRect(0, y + 42, BOARD.width, 2);
-  ctx.fillStyle = PALETTE.cream;
-  ctx.font = `600 30px ${FONT}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(state.bannerText, BOARD.width / 2, y);
-  ctx.restore();
-}
-
-/** The footer: the controls, the hint buttons and the score, all in one quiet strip. */
-function drawFooter(ctx, run) {
-  const state = run.state;
-  ctx.save();
-  ctx.fillStyle = 'rgba(8, 13, 18, 0.78)';
-  ctx.fillRect(0, 742, BOARD.width, 78);
-  ctx.fillStyle = 'rgba(227, 173, 70, 0.5)';
-  ctx.fillRect(0, 742, BOARD.width, 1.5);
-
-  // score, with the combo when one is running
-  ctx.textAlign = 'left';
-  ctx.fillStyle = PALETTE.muted;
-  ctx.font = `600 10px ${FONT_UI}`;
-  ctx.letterSpacing = '2px';
-  ctx.fillText('SCORE', 24, 766);
-  ctx.letterSpacing = '0px';
-  ctx.fillStyle = PALETTE.cream;
-  ctx.font = `600 26px ${FONT_NUM}`;
-  ctx.fillText(String(state.score), 24, 798);
-  const scoreWidth = ctx.measureText(String(state.score)).width;
-  if (state.combo > 1) {
-    ctx.fillStyle = PALETTE.brass;
-    ctx.font = `600 13px ${FONT_UI}`;
-    ctx.fillText(`×${state.combo} streak`, 34 + scoreWidth, 796);
+function effects(c,run,panel) {
+  if(run.highlight) {
+    const {x,y}=run.highlight, r=34+Math.sin(run.time*5)*4;
+    glow(c,x,y,65,'#ffee683d'); c.save(); c.setLineDash([9,6]); c.lineDashOffset=-24*run.time;
+    oval(c,x,y,r,r,null,P.walnut,6); oval(c,x,y,r,r,null,P.gold,3.8); c.restore();
+    for(let i=0;i<4;i++) at(c,x,y,i*Math.PI/2,()=>star(c,0,r+7,7,P.light));
   }
-
-  // hints as three pips
-  const hintX = 232;
-  ctx.fillStyle = PALETTE.muted;
-  ctx.font = `600 10px ${FONT_UI}`;
-  ctx.letterSpacing = '2px';
-  ctx.fillText('HINTS', hintX, 766);
-  ctx.letterSpacing = '0px';
-  for (let index = 0; index < RULES.hintsPerScene; index += 1) {
-    const px = hintX + 7 + index * 26;
-    ctx.beginPath();
-    ctx.arc(px, 790, 8, 0, Math.PI * 2);
-    ctx.fillStyle = index < state.hints ? PALETTE.brass : 'rgba(255, 255, 255, 0.12)';
-    ctx.fill();
-    if (index < state.hints) {
-      ctx.strokeStyle = 'rgba(10, 16, 22, 0.6)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(px - 3, 790);
-      ctx.lineTo(px, 793);
-      ctx.lineTo(px + 4, 786);
-      ctx.stroke();
-    }
+  if(run.burst) {
+    const {d,time,points}=run.burst, t=(run.time-time)/.75, r=25+38*Math.sqrt(t);
+    c.save(); c.globalAlpha=1-t; oval(c,d.x,d.y,r,r,null,P.gold,2);
+    for(let i=0;i<8;i++) at(c,d.x,d.y,i*Math.PI/4,()=>star(c,0,r+5,7,P.ivory));
+    const x=Math.max(32,Math.min(578,d.x)), y=d.y-39-t*24;
+    box(c,x-30,y-12,60,24,P.navy,7); type(c,'+'+points,x,y+1,`bold 18px ${FONT_NUM}`,P.gold); c.restore();
   }
-  ctx.fillStyle = PALETTE.muted;
-  ctx.font = `11px ${FONT_UI}`;
-  ctx.fillText('H to spend one', hintX + 88, 794);
-
-  // the controls line
-  ctx.textAlign = 'center';
-  ctx.fillStyle = PALETTE.cream;
-  ctx.font = `14px ${FONT_UI}`;
-  ctx.fillText('Click a shift on either picture  ·  Arrows move the lens, Enter marks  ·  H hint  ·  R restart', 760, 776);
-  ctx.fillStyle = '#b6c5cf';
-  ctx.font = `13px ${FONT_UI}`;
-  ctx.fillText('A wrong click costs 3 seconds. Two finds in a row build a streak.', 760, 800);
-
-  // scenes cleared
-  ctx.textAlign = 'right';
-  ctx.fillStyle = PALETTE.muted;
-  ctx.font = `600 10px ${FONT_UI}`;
-  ctx.letterSpacing = '2px';
-  ctx.fillText('SCENES CLEARED', BOARD.width - 24, 766);
-  ctx.letterSpacing = '0px';
-  ctx.fillStyle = PALETTE.cream;
-  ctx.font = `600 22px ${FONT_NUM}`;
-  ctx.fillText(`${state.clears} / ${state.scenes.length}`, BOARD.width - 24, 798);
-  ctx.restore();
+  if(run.miss?.panel===panel) {
+    const {x,y,time}=run.miss;
+    at(c,x,y,0,()=>{
+      c.globalAlpha=Math.min(1,(.55-run.time+time)*4);
+      const cross='M-10 -10L10 10M10 -10L-10 10';
+      line(c,cross,P.ivory,8); line(c,cross,P.wax,5);
+      box(c,-20,-42,40,22,P.wine,5); caps(c,'−3s',0,-31,15,P.ivory,0);
+    });
+  }
 }
-
-/** The end card: the run won, or the clock gone, with the score and how to go again. */
-function drawEnd(ctx, run, best) {
-  const state = run.state;
-  ctx.save();
-  ctx.fillStyle = 'rgba(6, 10, 14, 0.93)';
-  ctx.fillRect(0, 0, BOARD.width, BOARD.height);
-  const won = state.status === STATUS_WON;
-  // the card itself: a warm panel with a brass hairline, so nothing of the pictures shows through
-  const cardW = 660;
-  const cardX = (BOARD.width - cardW) / 2;
-  ctx.fillStyle = 'rgba(14, 21, 27, 0.98)';
-  ctx.fillRect(cardX, 178, cardW, 452);
-  ctx.strokeStyle = 'rgba(227, 173, 70, 0.45)';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(cardX + 0.75, 178.75, cardW - 1.5, 451);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = won ? PALETTE.good : PALETTE.bad;
-  ctx.font = `600 13px ${FONT_UI}`;
-  ctx.letterSpacing = '4px';
-  ctx.fillText(won ? 'SHIFT COMPLETE' : 'THE CLOCK RAN OUT', BOARD.width / 2, 224);
-  ctx.letterSpacing = '0px';
-  ctx.fillStyle = PALETTE.cream;
-  ctx.font = `600 46px ${FONT}`;
-  ctx.fillText(won ? 'All three scenes cleared' : `Cleared ${state.clears} of ${state.scenes.length} scenes`, BOARD.width / 2, 282);
-  ctx.fillStyle = PALETTE.muted;
-  ctx.font = `15px ${FONT_UI}`;
-  ctx.fillText(won ? 'The last boat went out with every shift caught.' : 'The morning sort is short one pair of eyes.', BOARD.width / 2, 316);
-  ctx.fillStyle = 'rgba(227, 173, 70, 0.35)';
-  ctx.fillRect(cardX + 60, 340, cardW - 120, 1);
-
-  const caught = state.scenes.slice(0, state.clears).reduce((sum, scene) => sum + scene.differences.length, 0) + state.found.length;
-  const lines = [
-    ['Score', String(state.score)],
-    ['Best', String(Math.max(best, state.score))],
-    ['Shifts caught', `${caught} of ${state.scenes.reduce((sum, scene) => sum + scene.differences.length, 0)}`],
-    ['Longest streak', String(state.streakBest)],
-    ['Wrong clicks', String(state.misses)],
-  ];
-  ctx.font = `18px ${FONT_NUM}`;
-  for (let index = 0; index < lines.length; index += 1) {
-    const y = 382 + index * 34;
-    ctx.textAlign = 'right';
-    ctx.fillStyle = PALETTE.muted;
-    ctx.fillText(lines[index][0], BOARD.width / 2 - 16, y);
-    ctx.textAlign = 'left';
-    ctx.fillStyle = PALETTE.cream;
-    ctx.fillText(lines[index][1], BOARD.width / 2 + 16, y);
-  }
-  ctx.textAlign = 'center';
-  ctx.fillStyle = PALETTE.brass;
-  ctx.font = `600 19px ${FONT}`;
-  ctx.fillText('Press R or click to start the next shift', BOARD.width / 2, 578);
-  ctx.restore();
+function lens(c,image,{x,y}) {
+  c.save(); oval(c,x,y,48,48,P.ink); c.clip(); c.drawImage(image,-x,-y,1220,1220); c.restore();
+  oval(c,x,y,48,48,null,P.ink,8); oval(c,x,y,48,48,null,P.gold,4);
+  const cross=`M${x-10} ${y}h20M${x} ${y-10}v20`;
+  line(c,cross,P.ink,3.5); line(c,cross,P.ivory,1.6);
 }
-
-/** The title card over a staged run: how to play, and the three scenes on the round. */
-function drawTitle(ctx, run) {
-  ctx.save();
-  ctx.fillStyle = 'rgba(6, 10, 14, 0.8)';
-  ctx.fillRect(0, 0, BOARD.width, BOARD.height);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = PALETTE.brass;
-  ctx.font = `600 12px ${FONT_UI}`;
-  ctx.letterSpacing = '4px';
-  ctx.fillText('THE NIGHT POST', BOARD.width / 2, 214);
-  ctx.letterSpacing = '0px';
-  ctx.fillStyle = PALETTE.cream;
-  ctx.font = `600 62px ${FONT}`;
-  ctx.fillText('Night Post', BOARD.width / 2, 282);
-  ctx.fillStyle = PALETTE.muted;
-  ctx.font = `18px ${FONT_UI}`;
-  ctx.fillText('Three night scenes, each printed twice. Find every shift before the clock runs out.', BOARD.width / 2, 322);
-  const cards = run.state.scenes.map((scene, index) => `${index + 1}. ${scene.name} — ${scene.differences.length} shifts`);
-  ctx.font = `16px ${FONT_UI}`;
-  for (let index = 0; index < cards.length; index += 1) {
-    ctx.fillStyle = index === 0 ? PALETTE.cream : PALETTE.muted;
-    ctx.fillText(cards[index], BOARD.width / 2, 380 + index * 30);
-  }
-  ctx.fillStyle = PALETTE.brass;
-  ctx.font = `600 20px ${FONT}`;
-  ctx.fillText('Click a shift on either picture to seal it. Press Space to open the counter.', BOARD.width / 2, 520);
-  ctx.restore();
+function panelView(c,run,view,panel) {
+  mount(c,panel);
+  const {x,y}=panelOrigin(panel), image=plate(run,panel);
+  c.save(); c.translate(x,y); rr(c,0,0,PANEL.width,PANEL.height); c.clip();
+  c.drawImage(image,0,0,PANEL.width,PANEL.height);
+  run.found.forEach((d,i)=>seal(c,d,i));
+  effects(c,run,panel);
+  if(panel && view.lens) lens(c,image,view.lens);
+  c.restore();
 }
-
-/** Draw the whole board for `run`, with `lens` (keyboard cursor) or null. */
-export function drawBoard(ctx, run, view) {
-  const state = run.state;
-  const scene = run.scene();
-  ctx.save();
-  ctx.fillStyle = PALETTE.night;
-  ctx.fillRect(0, 0, BOARD.width, BOARD.height);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.02)';
-  ctx.fillRect(0, 0, BOARD.width, BOARD.height);
-
-  drawFrame(ctx, scene, 0, false);
-  drawFrame(ctx, scene, 1, view.lens !== null);
-  drawPicture(ctx, scene, panelOrigin(0), 0);
-  drawPicture(ctx, scene, panelOrigin(1), 1);
-
-  // the found seals go on both frames, the same six places
-  for (const panel of [0, 1]) {
-    const origin = panelOrigin(panel);
-    for (let index = 0; index < state.found.length; index += 1) {
-      const diff = scene.differences[state.found[index]];
-      drawSeal(ctx, origin, state.found[index], diff, index === state.found.length - 1 ? state.foundAt : 0);
-    }
-    if (state.hintOn >= 0) drawHint(ctx, origin, scene.differences[state.hintOn], state.hintTimer);
+function key(c,label,x,width) {
+  box(c,x,770,width,27,'#264454',5,'#71919a',1.3);
+  caps(c,label,x+width/2,784,14,P.ivory,.2);
+}
+function footer(c,run) {
+  const stat=(x,label,value,color)=>{
+    caps(c,label,x,768,13,P.mint,1.8);
+    type(c,value,x,796,`bold 30px ${FONT_NUM}`,color);
+  };
+  stat(84,'SCORE',run.score,P.ivory);
+  stat(245,'COMBO','×'+run.combo,run.combo>=2?P.gold:P.ivory);
+  stat(1178,'SCENES CLEARED',`${run.cleared}/${run.scenes.length}`,P.ivory);
+  for(const x of [164,1067]) line(c,`M${x} 762v44`,'#45616b',1.4);
+  if(run.combo>0) box(c,192,811,106*run.comboTime/RULES.comboSeconds,2,P.gold,1);
+  box(c,338,756,162,55,run.hints?'#1e484d':P.slate,9,run.hints?'#96baa2':'#48606a',1.4);
+  key(c,'H',350,28); caps(c,'HINT',411,773,15,P.ivory,1.2);
+  type(c,`−${RULES.hintCost} pts`,411,795,`14px ${FONT_UI}`,P.paper);
+  for(let i=0;i<RULES.hintsPerScene;i++) oval(c,449+i*16,784,5.3,5.3,i<run.hints?P.gold:P.navy,'#b3905e',1.2);
+  const text=(str,x)=>type(c,str,x,784,`600 15px ${FONT_UI}`,P.ivory,'left');
+  text('Click either picture',521);
+  key(c,'↔ ↕',681,44); key(c,'Enter',732,55); text('Mark',795);
+  key(c,'R',854,26); text('Restart',888); key(c,'Esc',963,39); text('Exit',1010);
+}
+export function drawBoard(c,run,view) {
+  box(c,0,0,BOARD.width,BOARD.height,vgrad(c,0,820,'#0e2032','#173e49','#0d2032'));
+  header(c,run); panelView(c,run,view,0); panelView(c,run,view,1); footer(c,run);
+  if(run.status==='dealing') {
+    box(c,367,368,546,87,P.shadow,13);
+    box(c,367,361,546,87,P.navy,13,P.gold,2.4);
+    type(c,run.banner,640,393,`bold 27px ${FONT}`,P.ivory);
+    caps(c,'NEXT  /  '+run.scenes[run.index+1].name.toUpperCase(),640,425,14,P.mint,1.5);
   }
-  drawMiss(ctx, run);
-  drawLens(ctx, run, view.lens);
-  drawHeader(ctx, run);
-  drawFooter(ctx, run);
-  drawBanner(ctx, run);
-  if (view.screen === 'title') drawTitle(ctx, run);
-  else if (state.status !== STATUS_PLAY) drawEnd(ctx, run, view.best);
-  ctx.restore();
 }

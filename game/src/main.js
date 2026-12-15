@@ -1,211 +1,161 @@
-// Boot and the one loop. The board is painted at the window's rate; the clock advances by the real
-// elapsed time, capped so a hidden tab does not burn the shift. Three screens: the title card over
-// a live staged frame, the hunt, and the end card.
-//
-// ?seed=N makes the pictures reproducible. ?shot=start|play|end stages one of the three frames the
-// screenshots are taken from, paints it twice and sets window.__shotReady.
-import { BEST_KEY } from './config.js';
-import { ACTION_BACK, ACTION_HINT, ACTION_MARK, ACTION_RESTART, createInput } from './input.js';
-import { drawBoard } from './render.js';
-import { EVENT_FIND, EVENT_HINT, EVENT_MISS, EVENT_OVER, EVENT_SCENE, EVENT_WIN, STATUS_PLAY, STATUS_WON, createRun } from './rules.js';
+import { BOARD,BEST_KEY,PALETTE as P,FONT,FONT_UI,FONT_NUM,RULES } from './config.js';
+import { at,box,glow,line,oval,shape,sheet,star,type,vgrad } from './props.js';
 import { scenes } from './scenes/index.js';
-import { stageShot } from './shots.js';
+import { createRun,EVENT } from './rules.js';
+import { drawBoard } from './render.js';
+import { createInput,ACTION } from './input.js';
 import { createSound } from './sound.js';
+import { stageShot } from './shots.js';
 
-const MAX_FRAME = 0.1;
+const canvas=document.getElementById('board');
+const c=canvas.getContext('2d',{alpha:false});
+const status=document.getElementById('status');
+const params=new URLSearchParams(location.search);
+const shot=params.get('shot');
+const staged=['start','play','end'].includes(shot);
+const run=createRun(scenes,{seed:Number(params.get('seed')??1)|0});
+const sound=createSound();
+const input=createInput(canvas,sound.unlock);
+const view=staged?stageShot(shot,run,0):{lens:null,best:loadBest()};
+let screen=staged?'board':'title';
+let previous=null, paints=0;
+const button={x:447,y:589,w:386,h:64};
 
-const params = new URLSearchParams(window.location.search);
-const shot = params.get('shot');
-
-const canvas = document.getElementById('board');
-const statusLine = document.getElementById('status');
-const ctx = canvas.getContext('2d');
-const sound = createSound();
-const run = createRun(scenes);
-const input = createInput(canvas);
-
-function readBest() {
-  try {
-    return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
-  } catch {
-    return 0;
+function loadBest() {
+  try { return Number(localStorage.getItem(BEST_KEY)) || 0; }
+  catch { return 0; } // Private browsing can disable storage.
+}
+function showEnd() {
+  screen='end'; view.lens=null;
+  if(run.score>view.best) {
+    view.best=run.score;
+    try { localStorage.setItem(BEST_KEY,String(view.best)); }
+    catch { /* The in-memory record still lasts this session. */ }
+  }
+  status.textContent=`${run.banner}. Score ${run.score}. Enter to play again.`;
+}
+function announceScene() {
+  status.textContent=`${run.scene().name}. ${run.remaining()} shifts left.`;
+}
+function feedback(events) {
+  if(events&EVENT.OVER) {
+    sound.play(events&EVENT.WIN?'win':'lose'); showEnd();
+  } else if(events&EVENT.SCENE) {
+    sound.play('scene'); status.textContent=run.banner;
+  } else if(events&EVENT.FIND) {
+    sound.play(run.combo>1?'combo':'find');
+    status.textContent=`${run.burst.d.label}. ${run.remaining()} left. Score ${run.score}.`;
+  } else if(events&EVENT.MISS) {
+    sound.play('miss'); status.textContent=`Miss. ${Math.ceil(run.clock)} seconds left.`;
+  } else if(events&EVENT.HINT) {
+    sound.play('hint'); status.textContent=`Hint: ${run.highlight.label}. ${run.hints} hints left.`;
   }
 }
-
-function saveBest(value) {
-  try {
-    window.localStorage.setItem(BEST_KEY, String(value));
-  } catch {
-    // Storage can be off (private windows): the best then lasts this visit only.
+function update(dt) {
+  const flags=input.take();
+  const target=flags&ACTION.TAP?input.target():null;
+  const point=target?.board;
+  if(flags&ACTION.EXIT) {
+    input.reset(); run.restart(); screen='title'; view.lens=null;
+    status.textContent='Night Post. Press Enter to begin.'; return;
   }
+  const onButton=point && point.x>=button.x && point.x<=button.x+button.w && point.y>=button.y && point.y<=button.y+button.h;
+  if(flags&ACTION.RESTART || (screen!=='board' && (flags&ACTION.MARK || onButton))) {
+    input.reset(); run.restart(); screen='board'; view.lens=null;
+    sound.play('find'); announceScene(); return;
+  }
+  if(screen!=='board') return;
+  const index=run.index;
+  feedback(run.tick(dt));
+  if(screen!=='board') return;
+  if(index!==run.index) { input.reset(); view.lens=null; announceScene(); return; }
+  input.stepLens(dt); view.lens=input.lens();
+  if(flags&ACTION.HINT || (point && point.x>=338 && point.x<=500 && point.y>=756 && point.y<=811)) feedback(run.hint());
+  const mark=flags&ACTION.MARK?view.lens:target?.picture;
+  if(mark) feedback(run.tap(mark.x,mark.y,mark.panel));
 }
-
-/** Make the canvas's backing store match its on-screen box, so the 1280 x 820 board is sharp. */
-function fit() {
-  const rect = canvas.getBoundingClientRect();
-  const ratio = Math.min(2, window.devicePixelRatio || 1);
-  const width = Math.max(320, Math.round(rect.width * ratio));
-  const height = Math.max(240, Math.round(rect.height * ratio));
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width;
-    canvas.height = height;
-  }
-}
-
-/** Draw the board letterboxed into the canvas, whatever the window's shape. */
-function present(view) {
-  fit();
-  const { width, height } = canvas;
-  const scale = Math.min(width / 1280, height / 820);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#080c10';
-  ctx.fillRect(0, 0, width, height);
-  ctx.setTransform(scale, 0, 0, scale, (width - 1280 * scale) / 2, (height - 820 * scale) / 2);
-  drawBoard(ctx, run, view);
-}
-
-function runShot(name) {
-  const view = stageShot(name, run, 0);
-  let painted = 0;
-  function paint() {
-    present(view);
-    painted += 1;
-    // two paints, the second after the browser has settled its own layout
-    if (painted < 2) requestAnimationFrame(paint);
-    else window.__shotReady = true;
-  }
-  requestAnimationFrame(paint);
-}
-
-function runGame() {
-  let screen = 'title';
-  let best = readBest();
-  let lens = null;
-  let last = performance.now();
-  let accumulated = 0;
-  /** When the run ended, so a click in the first moment cannot skip the end card. */
-  let endedAt = 0;
-
-  run.startScene(0);
-  run.state.banner = 0;
-
-  function announce(message) {
-    statusLine.textContent = message;
-  }
-
-  function beginHunt() {
-    run.restart();
-    run.state.banner = 0;
-    screen = 'hunt';
-    accumulated = 0;
-    endedAt = 0;
-    announce(`Scene 1, ${run.scene().name}. ${run.total()} shifts to find.`);
-  }
-
-  /** True once the end card has been up long enough to read. */
-  function canLeaveEnd() {
-    return endedAt !== 0 && performance.now() - endedAt > 900;
-  }
-
-  function playEvents(events) {
-    if (events & EVENT_FIND) {
-      sound.play(run.state.combo > 1 ? 'combo' : 'find');
-      if (!(events & EVENT_SCENE)) {
-        const left = run.remaining();
-        announce(left === 1 ? 'Found — one shift left in this scene.' : `Found — ${left} shifts left in this scene.`);
+function wingedMail(y) {
+  at(c,640,y,0,()=>{
+    glow(c,0,0,98,'#ffc25144');
+    oval(c,0,0,45,45,null,'#e1b46777',1.5);
+    shape(c,'M13 -36A31 31 0 1 0 31 5A27 27 0 0 1 13 -36Z',P.gold);
+    for(const s of [-1,1]) {
+      c.save(); c.scale(s,1);
+      for(let i=0;i<3;i++) {
+        const x=94-i*13, y=-13+i*13;
+        shape(c,`M30 ${y+7}Q60 ${y+9} ${x} ${y}Q${x-6} ${y+18} 30 ${y+17}Z`,P.gold,P.navy,2);
       }
+      star(c,57,-22,7,P.ivory); star(c,116,2,6,P.gold); star(c,99,-18,3,P.paper);
+      line(c,'M136 2h64','#e6ac6277',1.4); c.restore();
     }
-    if (events & EVENT_MISS) sound.play('miss');
-    if (events & EVENT_HINT) sound.play('hint');
-    if (events & EVENT_SCENE) {
-      sound.play('scene');
-      announce(`${run.scene().name} cleared — the next scene is being dealt.`);
-    }
-    if (events & EVENT_WIN) {
-      sound.play('win');
-      announce(`All scenes cleared. Score ${run.state.score}.`);
-    }
-    if (events & EVENT_OVER) {
-      sound.play('lose');
-      announce(`The clock ran out. Score ${run.state.score}.`);
-    }
-    if (events & (EVENT_WIN | EVENT_OVER)) endedAt = performance.now();
-  }
-
-  function handleInput() {
-    const bits = input.take();
-    if (bits & ACTION_RESTART) {
-      beginHunt();
-      return;
-    }
-    if (screen === 'title' || run.state.status !== STATUS_PLAY) {
-      if (bits & ACTION_MARK && (screen === 'title' || canLeaveEnd())) {
-        sound.unlock();
-        beginHunt();
-      }
-      return;
-    }
-    if (bits & ACTION_BACK) {
-      screen = 'title';
-      return;
-    }
-    if (bits & ACTION_HINT) {
-      sound.unlock();
-      playEvents(run.hint());
-    }
-    if (bits & ACTION_MARK) {
-      sound.unlock();
-      const target = input.target();
-      if (target !== null) playEvents(run.tap(target.x, target.y, target.panel));
-    }
-  }
-
-  function frame(now) {
-    requestAnimationFrame(frame);
-    const dt = Math.min(MAX_FRAME, Math.max(0, (now - last) / 1000));
-    last = now;
-    handleInput();
-    input.stepLens(dt);
-    if (input.lens() !== null) lens = input.lens();
-    const before = run.state.index;
-    if (screen === 'hunt' && run.state.status === STATUS_PLAY) {
-      accumulated += dt;
-      // the clock is advanced in short slices so a slow frame does not skip a banner
-      let guard = 0;
-      while (accumulated > 0 && guard < 8) {
-        const slice = Math.min(accumulated, 1 / 30);
-        playEvents(run.tick(slice));
-        accumulated -= slice;
-        guard += 1;
-      }
-      accumulated = Math.min(accumulated, 0.2);
-      if (run.state.index !== before) {
-        announce(`Scene ${run.state.index + 1}, ${run.scene().name}. ${run.total()} shifts to find.`);
-      }
-      if (run.state.status !== STATUS_PLAY) {
-        accumulated = 0;
-        if (endedAt === 0) endedAt = performance.now();
-        if (run.state.score > best) {
-          best = run.state.score;
-          saveBest(best);
-        }
-      }
-    } else {
-      accumulated = 0;
-    }
-    present({ screen, lens, best });
-  }
-
-  // A click on either picture is the game's main verb: input.js turns it into ACTION_MARK, which
-  // opens the counter from the title card and seals a spot once the hunt is on.
-  canvas.addEventListener('pointerdown', () => sound.unlock());
-  document.addEventListener('visibilitychange', () => {
-    last = performance.now();
+    star(c,20,-21,8); sheet(c,-35,-6,70,43,-.04);
   });
-
-  announce('Night Post. Press Space or click to open the counter.');
-  requestAnimationFrame(frame);
 }
-
-if (shot) runShot(shot);
-else runGame();
+function card() {
+  const title=screen==='title';
+  box(c,0,0,1280,820,'#05102299');
+  c.save(); c.shadowColor='#03081bf0'; c.shadowBlur=42; c.shadowOffsetY=12;
+  box(c,361,91,558,630,vgrad(c,91,630,'#224654','#112a3e','#0f2031'),18,P.gold,3); c.restore();
+  box(c,371,101,538,610,null,12,'#cf985b',1.4);
+  for(const x of [386,894]) for(const y of [117,695]) star(c,x,y,9,P.gold);
+  wingedMail(160);
+  type(c,title?'Night Post':run.banner,640,251,`italic bold ${title?78:run.status==='won'?49:67}px ${FONT}`,P.ivory);
+  type(c,title?'SPOT THE DIFFERENCE':run.status==='won'?'THE HARBOUR IS QUIET':'THE OFFICE IS CLOSED',640,307,`bold 15px ${FONT_UI}`,P.gold,'center',3.3);
+  line(c,'M419 332H624M656 332H861','#c69659',1.3); star(c,640,332,7,P.gold);
+  if(title) {
+    type(c,'Find the shifts in either picture before time runs out.',640,360,`19px ${FONT}`,P.ivory);
+    scenes.forEach((s,i)=>{
+      const y=408+i*48;
+      oval(c,431,y,14,14,'#183142',P.brass,1.4);
+      type(c,i+1,431,y+1,`bold 16px ${FONT}`,P.gold);
+      type(c,s.name,461,y,`bold 20px ${FONT}`,P.ivory,'left');
+      type(c,s.differences.length+' shifts',857,y,`bold 15px ${FONT_UI}`,P.mint,'right');
+      if(i<2) line(c,`M420 ${y+24}h440`,'#9ccac038',1);
+    });
+    type(c,`${RULES.clock/60} MINUTES    /    +${RULES.sceneBonus}s PER SCENE    /    −${RULES.wrongCost}s PER MISS`,640,554,`bold 14px ${FONT_UI}`,P.paper,'center',1);
+  } else {
+    type(c,'SCORE',517,365,`bold 15px ${FONT_UI}`,P.mint,'center',2);
+    type(c,'BEST',763,365,`bold 15px ${FONT_UI}`,P.mint,'center',2);
+    type(c,run.score,517,403,`bold 44px ${FONT_NUM}`,P.ivory);
+    type(c,view.best,763,403,`bold 44px ${FONT_NUM}`,P.ivory);
+    const total=scenes.reduce((n,s)=>n+s.differences.length,0);
+    [['Shifts caught',`${run.total()} / ${total}`],['Longest streak',run.longest],['Wrong clicks',run.wrong]].forEach(([key,value],i)=>{
+      const y=461+i*40;
+      type(c,key,446,y,`bold 21px ${FONT}`,P.paper,'left');
+      type(c,value,834,y,`bold 21px ${FONT_NUM}`,P.ivory,'right');
+    });
+  }
+  const {x,y,w,h}=button;
+  box(c,x,y+5,w,h,'#701e30',11,P.ink);
+  box(c,x,y,w,h,vgrad(c,y,h,'#dc5741','#b92e31'),11,'#ffb478',2);
+  box(c,x+5,y+5,w-10,h-10,null,7,'#ffc28b88',1);
+  type(c,title?'Begin night shift':'Play again',627,y+32,`bold 28px ${FONT}`,P.ivory);
+  line(c,'M757 621h25l-9 -9m9 9l-9 9',P.ivory,2.7);
+  type(c,title?'CLICK OR PRESS ENTER':'ENTER TO REPLAY    /    ESC FOR TITLE',640,682,`bold 13px ${FONT_UI}`,P.paper,'center',2);
+}
+function paint() {
+  const ratio=window.devicePixelRatio || 1;
+  const w=Math.round(innerWidth*ratio), h=Math.round(innerHeight*ratio);
+  if(canvas.width!==w || canvas.height!==h) { canvas.width=w; canvas.height=h; }
+  c.setTransform(1,0,0,1,0,0); box(c,0,0,w,h,P.void);
+  const scale=Math.min(w/BOARD.width,h/BOARD.height);
+  c.setTransform(scale,0,0,scale,(w-BOARD.width*scale)/2,(h-BOARD.height*scale)/2);
+  c.save(); c.beginPath(); c.rect(0,0,BOARD.width,BOARD.height); c.clip();
+  c.lineCap=c.lineJoin='round';
+  drawBoard(c,run,view);
+  if(screen!=='board') card();
+  c.restore();
+}
+function loop(now) {
+  const dt=previous===null?0:(now-previous)/1000;
+  previous=now;
+  if(!staged) update(dt);
+  paint();
+  if(staged && ++paints===2) {
+    window.__shotReady=true;
+    window.addEventListener('resize',paint);
+    return;
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
