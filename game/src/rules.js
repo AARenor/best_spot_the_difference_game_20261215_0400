@@ -1,151 +1,126 @@
+// The run: rooms, found set, misses, clock, hints, score and the scene machine. Pure helpers the
+// renderer and the input layer read; nothing here touches the DOM or draws.
+
 import {
-  BURST_SECONDS, CHIP_SECONDS, CLEAR_POINTS, CLOCK_SECONDS, FIND_POINTS, HINT_RING_SECONDS,
-  HINT_SECONDS, HINTS_PER_ROOM, HIT_REACH, MISS_SECONDS, PLATE_SIZE, PLATE_X, PLATE_Y,
-  ROOM_BONUS_SECONDS, STREAK_STEP_POINTS, STREAK_WINDOW,
+  PLATE, RUN, SCENE,
 } from './config.js';
-import { dealRoom, ROOMS } from './rooms/index.js';
+import { measureRoom } from './measure.js';
+import { buildRooms } from './rooms.js';
 
 export function platePoint(x, y) {
-  const localY = y - PLATE_Y;
-  if (localY < 0 || localY >= PLATE_SIZE) return null;
-  for (let panel = 0; panel < PLATE_X.length; panel++) {
-    const localX = x - PLATE_X[panel];
-    if (localX >= 0 && localX < PLATE_SIZE) return { x: localX, y: localY, panel };
+  const ly = y - PLATE.y - PLATE.rim;
+  if (ly < 0 || ly >= SCENE) return null;
+  for (let panel = 0; panel < PLATE.xs.length; panel++) {
+    const lx = x - PLATE.xs[panel] - PLATE.rim;
+    if (lx >= 0 && lx < SCENE) return { x: lx, y: ly, panel };
   }
   return null;
 }
 
-export function createRun(seed = 1) {
-  let currentFound;
-  let total;
-  let streakLife;
+export function createRun(seed) {
+  const rooms = buildRooms(String(seed)).map((room) => ({ ...room, ...measureRoom(room) }));
   const run = {
-    seed, rooms: deal(seed), restart, tap, useHint, tick,
-    room: () => run.rooms[run.index],
+    seed: String(seed),
+    rooms,
+    room: () => rooms[run.index],
     scene: () => run.status,
-    key: () => run.room().id,
-    here: () => run.room().shifts,
-    foundHere: () => currentFound,
-    remaining: () => run.here().length - currentFound.length,
-    totalRemaining: () => total - run.found.length,
-    totalFound: () => run.found.length,
-    totalShifts: () => total,
-    openTitle: () => { run.status = 'title'; },
+    here: () => rooms[run.index].shifts,
+    found: () => run.current,
+    hidden: () => run.here().length - run.current.length,
+    remainingAll: () => rooms.reduce((n, room) => n + room.shifts.length - room.found.length, 0),
+    foundAll: () => rooms.reduce((n, room) => n + room.found.length, 0),
+    mark: (x, y, panel) => mark(x, y, panel),
+    useHint: () => useHint(),
+    tick: (dt) => tick(dt),
+    restart: () => restart(),
   };
   restart();
-  run.status = 'title';
   return run;
 
-  function deal(value) {
-    return ROOMS.map((room, index) => dealRoom(room, value, index));
-  }
-
-  function restart(nextSeed = run.seed) {
-    if (nextSeed !== run.seed) {
-      run.rooms = deal(nextSeed);
-      run.seed = nextSeed;
-    }
-    total = run.rooms.reduce((sum, room) => sum + room.shifts.length, 0);
-    currentFound = [];
-    streakLife = 0;
+  function restart() {
+    for (const room of rooms) room.found = [];
     Object.assign(run, {
-      status: 'play', index: 0, found: [], clock: CLOCK_SECONDS, hints: HINTS_PER_ROOM,
-      hintRing: null, score: 0, streak: 0, misses: 0, burst: null, chips: [],
-      shake: 0, flash: 0, missPoint: null,
+      status: 'play', index: 0, clock: RUN.clock, score: 0, misses: 0, hints: RUN.hintsPerRoom,
+      hintRing: null, foundRun: 0, lastFind: -99, elapsed: 0, cleared: [],
     });
+    run.current = [];
   }
 
   function spend(seconds) {
     run.clock = Math.max(0, run.clock - seconds);
-    if (run.clock === 0) run.status = 'lost';
+    if (run.clock === 0 && run.status === 'play') run.status = 'lost';
   }
 
-  // With a panel, the coordinates are plate-local; without one they are board coordinates.
-  function tap(x, y, panel) {
+  // Board coordinates. Returns 'find' | 'miss' | 'clear' | 'win' | null.
+  function mark(boardX, boardY, panel) {
     if (run.status !== 'play') return null;
-    if (panel === undefined) {
-      const point = platePoint(x, y);
-      if (!point) return null;
-      ({ x, y, panel } = point);
-    } else if (panel === 'left' || panel === 'right') {
-      panel = panel === 'left' ? 0 : 1;
-    }
-    if ((panel !== 0 && panel !== 1) || !(x >= 0 && x < PLATE_SIZE && y >= 0 && y < PLATE_SIZE)) return null;
+    const point = panel === undefined || panel === null
+      ? platePoint(boardX, boardY)
+      : { x: boardX, y: boardY, panel };
+    if (!point) return null;
+    if (panel !== undefined && panel !== null && (panel !== 0 && panel !== 1)) return null;
 
-    let nearest = null;
-    let distance = HIT_REACH ** 2;
+    let best = null;
+    let reach = RUN.reach ** 2;
     for (const shift of run.here()) {
-      if (currentFound.includes(shift)) continue;
-      const d = (shift.x - x) ** 2 + (shift.y - y) ** 2;
-      if (d > distance || (nearest && d === distance)) continue;
-      nearest = shift;
-      distance = d;
+      if (run.current.includes(shift)) continue;
+      const d = (shift.x - point.x) ** 2 + (shift.y - point.y) ** 2;
+      if (d < reach) {
+        reach = d;
+        best = shift;
+      }
     }
-    if (!nearest) {
+    if (!best) {
       run.misses++;
-      run.streak = streakLife = 0;
-      run.shake = 0.26;
-      run.flash = 0.34;
-      run.missPoint = { x, y, panel };
-      spend(MISS_SECONDS);
+      run.foundRun = 0;
+      spend(RUN.missSeconds);
       return 'miss';
     }
+    run.current.push(best);
+    run.room().found.push(best);
+    if (run.hintRing?.shift === best) run.hintRing = null;
+    const fast = run.elapsed - run.lastFind <= RUN.fastWindow;
+    run.foundRun = fast ? run.foundRun + 1 : 1;
+    run.lastFind = run.elapsed;
+    run.score += RUN.findPoints + (run.foundRun > 1 ? RUN.fastPoints : 0);
+    if (run.hidden()) return 'find';
 
-    currentFound.push(nearest);
-    run.found.push(nearest);
-    if (run.hintRing?.shift === nearest) run.hintRing = null;
-    run.streak++;
-    streakLife = STREAK_WINDOW;
-    const points = FIND_POINTS + (run.streak - 1) * STREAK_STEP_POINTS;
-    run.score += points;
-    run.burst = { shift: nearest, roomIndex: run.index, life: BURST_SECONDS };
-    const chip = { shift: nearest, panel, roomIndex: run.index, points, life: CHIP_SECONDS, clear: false };
-    run.chips.push(chip);
-    if (run.remaining()) return 'find';
-
-    run.score += CLEAR_POINTS;
-    run.clock += ROOM_BONUS_SECONDS;
-    chip.clear = true;
-    if (run.index === run.rooms.length - 1) {
+    run.score += RUN.clearPoints;
+    run.clock += RUN.roomBonus;
+    run.cleared.push(run.index);
+    if (run.index === rooms.length - 1) {
       run.status = 'won';
       return 'win';
     }
     run.index++;
-    currentFound = [];
-    run.hints = HINTS_PER_ROOM;
+    run.current = [];
+    run.hints = RUN.hintsPerRoom;
     run.hintRing = null;
-    run.shake = run.flash = 0;
-    run.missPoint = null;
     return 'clear';
   }
 
   function useHint() {
     if (run.status !== 'play' || !run.hints) return null;
-    const shifts = run.here();
-    const start = run.hintRing ? shifts.indexOf(run.hintRing.shift) + 1 : 0;
-    for (let i = 0; i < shifts.length; i++) {
-      const shift = shifts[(start + i) % shifts.length];
-      if (currentFound.includes(shift)) continue;
-      run.hints--;
-      spend(HINT_SECONDS);
-      if (run.status === 'lost') return null;
-      run.hintRing = { shift, life: HINT_RING_SECONDS };
-      return shift;
-    }
-    return null;
+    const open = run.here().filter((shift) => !run.current.includes(shift));
+    if (!open.length) return null;
+    const after = run.hintRing ? open.findIndex((s) => s.box.y > run.hintRing.shift.box.y) : 0;
+    const shift = open[after >= 0 ? after : 0];
+    run.hints--;
+    spend(RUN.hintSeconds);
+    if (run.status !== 'play') return null;
+    run.hintRing = { shift, life: RUN.hintRing };
+    return shift;
   }
 
   function tick(dt) {
     if (run.status !== 'play' || !(dt > 0)) return;
+    run.elapsed += dt;
     spend(dt);
-    if (streakLife > 0 && (streakLife -= dt) <= 0) run.streak = 0;
     if (run.hintRing && (run.hintRing.life -= dt) <= 0) run.hintRing = null;
-    if (run.burst && (run.burst.life -= dt) <= 0) run.burst = null;
-    run.shake = Math.max(0, run.shake - dt);
-    run.flash = Math.max(0, run.flash - dt);
-    if (!run.flash) run.missPoint = null;
-    for (let i = run.chips.length - 1; i >= 0; i--) {
-      if ((run.chips[i].life -= dt) <= 0) run.chips.splice(i, 1);
-    }
   }
+}
+
+export function clockText(seconds) {
+  const whole = Math.max(0, Math.ceil(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }

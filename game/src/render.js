@@ -1,321 +1,211 @@
-import { printPlate } from './board.js';
+// Paints one whole frame from the run: masthead, both plates, marks, coach line, overlays.
+// Reads only from the run; nothing here mutates it.
+
 import {
-  BOARD_HEIGHT, BOARD_WIDTH, BURST_SECONDS, CHIP_SECONDS, CLEAR_POINTS, CLOCK_FONT,
-  CLOCK_SECONDS, COVER_ACTION, FOOTER_Y, HINT_RADIUS, HINTS_PER_ROOM, INK, MARK_RADIUS,
-  MASTHEAD_HEIGHT, PLATE_RIM, PLATE_SIZE, PLATE_X, PLATE_Y, PRINT, UI_FONT,
+  BOARD, DIM, FONTS, FOOTER, INK, MARKS, PAPER, PLATE, RIM, RUN, TEXT,
 } from './config.js';
-import { caps, disc, label, numeral, poly, rect, ring, strokeLine } from './paint.js';
+import { checkmark, inkCircle, inkLine, inkRect, tracked, trackedWidth } from './ink.js';
+import { clockText } from './rules.js';
 
-const GAME_NAME = "Baker's Dozen";
-const plates = new WeakMap();
-const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-
-function plateImages(room) {
-  let images = plates.get(room);
-  if (!images) {
-    images = [0, 1].map(edition => {
-      const image = document.createElement('canvas');
-      image.width = image.height = PLATE_SIZE;
-      printPlate(image.getContext('2d'), room.palette, room, edition);
-      return image;
-    });
-    plates.set(room, images);
-  }
-  return images;
+function ringFor(shift, panel, grow) {
+  return {
+    x: PLATE.xs[panel] + PLATE.rim + shift.box.x - grow,
+    y: PLATE.y + PLATE.rim + shift.box.y - grow,
+    w: shift.box.w + grow * 2,
+    h: shift.box.h + grow * 2,
+  };
 }
 
-function rule(ctx, x, y, w, color = PRINT.rule, height = 2) {
-  ctx.fillStyle = color;
-  ctx.fillRect(x, y, w, height);
+function overlaps(a, b) {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
-function diamond(ctx, x, y, r, fill = PRINT.gold) {
-  poly(ctx, [[x, y - r], [x + r, y], [x, y + r], [x - r, y]], fill);
+function ring(ctx, r, inkColour, whiteColour) {
+  inkRect(ctx, r.x, r.y, r.w, r.h, null, { lw: MARKS.inkRing, r: MARKS.radius, stroke: inkColour });
+  // The white stroke sits just inside the ink band, so 7 px of ink stays visible at sheet size.
+  const inset = (MARKS.inkRing + MARKS.whiteRing) / 2;
+  inkRect(ctx, r.x + inset, r.y + inset, r.w - inset * 2, r.h - inset * 2, null,
+    { lw: MARKS.whiteRing, r: MARKS.radius, stroke: whiteColour });
+  // The disc rides the ring's top-right corner, pushed out so it never sits over the change inside.
+  const cx = r.x + r.w + MARKS.discOut;
+  const cy = r.y - MARKS.discOut;
+  inkCircle(ctx, cx, cy, MARKS.disc, '#ff6b57', { lw: MARKS.discRing, stroke: INK });
+  checkmark(ctx, cx, cy, MARKS.check, '#f6efdc', MARKS.tick);
 }
 
-function clockText(clock) {
-  const seconds = Math.ceil(clock);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-}
-
-function masthead(ctx, run) {
-  ctx.fillStyle = PRINT.paper;
-  ctx.fillRect(0, 0, BOARD_WIDTH, PLATE_Y);
-  rule(ctx, 0, MASTHEAD_HEIGHT - 2, BOARD_WIDTH, INK, 2);
-  rule(ctx, 318, 12, 2, PRINT.rule, 54);
-  caps(ctx, 'The Morning Edition', 23, 18, 15, 2.2, PRINT.rust, 'left');
-  label(ctx, GAME_NAME, 153, 48, 39);
-
-  const room = run.room();
-  caps(ctx, `Room 0${run.index + 1}  /  ${room.hour}`, 338, 23, 15, 1.4, PRINT.rust, 'left');
-  caps(ctx, room.name, 338, 51, 17, 1.8, INK, 'left');
-
-  rect(ctx, 561, 6, 200, 66, PRINT.gold, 6);
-  numeral(ctx, run.remaining(), 610, 39, 64);
-  caps(ctx, 'Still', 669, 26, 17, 2.1, INK, 'left');
-  caps(ctx, 'Hidden', 669, 50, 17, 2.1, INK, 'left');
-
-  const urgent = run.clock <= 30;
-  numeral(ctx, clockText(run.clock), 875, 33, 44, urgent ? PRINT.red : INK, CLOCK_FONT);
-  rect(ctx, 790, 60, 170, 7, PRINT.slip, 3.5);
-  rule(ctx, 792, 61, 166 * Math.min(1, run.clock / CLOCK_SECONDS), urgent ? PRINT.red : PRINT.green, 5);
-  rule(ctx, 983, 12, 2, PRINT.rule, 54);
-  caps(ctx, 'Hints', 1045, 23, 15, 2.2);
-  for (let i = 0; i < HINTS_PER_ROOM; i++) disc(ctx, 1020 + i * 25, 52, 7, i < run.hints ? PRINT.gold : PRINT.slip);
-  rule(ctx, 1106, 12, 2, PRINT.rule, 54);
-  caps(ctx, 'Streak', 1191, 23, 15, 2.2);
-  numeral(ctx, `×${run.streak}`, 1191, 51, 25, run.streak > 1 ? PRINT.rust : INK, CLOCK_FONT);
-}
-
-function caption(ctx, panel, text) {
-  const x = PLATE_X[panel];
-  rule(ctx, x + 24, 91, 147, PRINT.rule);
-  rule(ctx, x + PLATE_SIZE - 171, 91, 147, PRINT.rule);
-  diamond(ctx, x + 16, 92, 3, PRINT.rust);
-  diamond(ctx, x + PLATE_SIZE - 16, 92, 3, PRINT.rust);
-  caps(ctx, text, x + PLATE_SIZE / 2, 91, 19, 3, INK);
-}
-
-function fitRadius({ x, y }, wanted, stroke) {
-  const inset = PLATE_RIM + stroke / 2 + 0.5;
-  return Math.max(0, Math.min(wanted, x - inset, y - inset, PLATE_SIZE - inset - x, PLATE_SIZE - inset - y));
-}
-
-function mark(ctx, shift) {
-  // The mark is a soft-cornered frame round the change's own measured box, not a circle: a wide change
-  // (a sun moved across a window, a seat raised) fits its frame exactly, and the frame is drawn as two
-  // lines only, so nothing inside it is covered — no fill, no number, just a dot at the centre pixel.
-  const bounds = shift.bounds;
-  if (!bounds) return;
-  const pad = shift.markPad ?? 6;
-  const x = Math.max(PLATE_RIM + 4, bounds.x - pad);
-  const y = Math.max(PLATE_RIM + 4, bounds.y - pad);
-  const w = Math.min(PLATE_SIZE - PLATE_RIM - 4, bounds.x + bounds.w + pad) - x;
-  const h = Math.min(PLATE_SIZE - PLATE_RIM - 4, bounds.y + bounds.h + pad) - y;
-  if (w <= 4 || h <= 4) return;
-  ctx.save();
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, Math.min(14, w / 3, h / 3));
-  ctx.lineWidth = 9;
-  ctx.strokeStyle = INK;
-  ctx.stroke();
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = PRINT.white;
-  ctx.stroke();
-  ctx.restore();
-  ctx.fillStyle = INK;
-  ctx.beginPath();
-  ctx.arc(shift.x, shift.y, 2.6, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function hint(ctx, { shift, life }) {
-  const radius = fitRadius(shift, Math.max(HINT_RADIUS, (shift.reach ?? MARK_RADIUS) + 18), 7);
-  if (!radius) return;
-  ctx.save();
-  ctx.globalAlpha = Math.min(1, life / 0.7);
-  ctx.setLineDash([9, 9]);
-  ring(ctx, shift.x, shift.y, radius, INK, 7);
-  ring(ctx, shift.x, shift.y, radius, PRINT.gold, 4);
-  ctx.restore();
-}
-
-function findBurst(ctx, { shift, life }) {
-  const age = 1 - life / BURST_SECONDS;
-  const radius = fitRadius(shift, ((shift.reach ?? MARK_RADIUS) + 8) + age * 32, 4);
-  if (!radius) return;
-  ctx.save();
-  ctx.globalAlpha = 1 - age;
-  ring(ctx, shift.x, shift.y, radius, PRINT.gold, 4);
-  ctx.restore();
-}
-
-function lensMark(ctx, { x, y }) {
-  const radius = fitRadius({ x, y }, 13, 5);
-  if (!radius) return;
-  ctx.save();
-  ctx.setLineDash([4, 5]);
-  ring(ctx, x, y, radius, INK, 5);
-  ring(ctx, x, y, radius, PRINT.white, 3);
-  ctx.restore();
-}
-
-function pointsChips(ctx, run, panel) {
-  const placed = [];
-  for (let i = run.chips.length - 1; i >= 0; i--) {
-    const chip = run.chips[i];
-    if (chip.panel !== panel) continue;
-    const cleared = chip.clear && chip.roomIndex + 1 === run.index;
-    if (!cleared && chip.roomIndex !== run.index) continue;
-    const text = cleared ? `+${chip.points + CLEAR_POINTS} · Room clear` : `+${chip.points}`;
-    ctx.font = `700 17px ${UI_FONT}`;
-    const width = Math.ceil(ctx.measureText(text).width) + 22;
-    const rise = (1 - chip.life / CHIP_SECONDS) * 20;
-    const x = cleared ? PLATE_SIZE / 2 : chip.shift.x;
-    const y = cleared ? 45 : chip.shift.y;
-    const options = cleared ? [[x, y - rise]] : [
-      [x, y - 45 - rise], [x, y + 49 + rise], [x - width / 2 - 36, y - rise], [x + width / 2 + 36, y - rise],
-    ];
-    for (const [cx, cy] of options) {
-      const left = clamp(cx - width / 2, 12, PLATE_SIZE - width - 12);
-      if (cy < 27 || cy > PLATE_SIZE - 27) continue;
-      if (placed.some(b => Math.abs(cy - b.y) < 33 && left < b.x + b.w + 5 && left + width + 5 > b.x)) continue;
-      ctx.save();
-      ctx.globalAlpha = Math.min(1, chip.life / 0.22);
-      rect(ctx, left, cy - 14, width, 28, PRINT.gold, 5);
-      label(ctx, text, left + width / 2, cy, 17, INK, UI_FONT);
-      ctx.restore();
-      placed.push({ x: left, y: cy, w: width });
-      break;
-    }
-  }
-}
-
-function roomPlates(ctx, run, lens) {
-  const images = plateImages(run.room());
-  for (let panel = 0; panel < images.length; panel++) {
-    ctx.save();
-    ctx.translate(PLATE_X[panel], PLATE_Y);
-    ctx.drawImage(images[panel], 0, 0);
-    ctx.beginPath();
-    ctx.rect(PLATE_RIM, PLATE_RIM, PLATE_SIZE - 2 * PLATE_RIM, PLATE_SIZE - 2 * PLATE_RIM);
-    ctx.clip();
-    if (run.shake) {
-      ctx.drawImage(images[panel], Math.sin(run.shake * 81) * run.shake * 21, 0);
-    }
-    if (run.flash) {
-      ctx.save();
-      ctx.globalAlpha = 0.43 * run.flash;
-      ctx.fillStyle = PRINT.red;
-      ctx.fillRect(0, 0, PLATE_SIZE, PLATE_SIZE);
-      if (run.missPoint?.panel === panel) {
-        ctx.globalAlpha = Math.min(1, run.flash * 4);
-        const x = clamp(run.missPoint.x, 18, PLATE_SIZE - 18);
-        const y = clamp(run.missPoint.y, 18, PLATE_SIZE - 18);
-        strokeLine(ctx, [[x - 8, y - 8], [x + 8, y + 8]], PRINT.white, 7);
-        strokeLine(ctx, [[x - 8, y + 8], [x + 8, y - 8]], PRINT.white, 7);
-        strokeLine(ctx, [[x - 8, y - 8], [x + 8, y + 8]], PRINT.red, 4);
-        strokeLine(ctx, [[x - 8, y + 8], [x + 8, y - 8]], PRINT.red, 4);
+function drawMarks(ctx, run) {
+  for (const panel of [0, 1]) {
+    const placed = [];
+    for (const shift of run.room().found) {
+      let grow = MARKS.grow;
+      let r = ringFor(shift, panel, grow);
+      while (grow > MARKS.shrink && placed.some((other) => overlaps(r, other))) {
+        grow -= MARKS.shrink;
+        r = ringFor(shift, panel, grow);
       }
-      ctx.restore();
+      placed.push(r);
+      ring(ctx, r, INK, '#ffffff');
     }
-    for (const shift of run.foundHere()) mark(ctx, shift);
-    if (run.hintRing) hint(ctx, run.hintRing);
-    if (run.burst?.roomIndex === run.index) findBurst(ctx, run.burst);
-    if (lens?.panel === panel) lensMark(ctx, lens);
-    if (run.chips.length) pointsChips(ctx, run, panel);
+  }
+}
+
+function drawHint(ctx, run) {
+  if (!run.hintRing) return;
+  for (const panel of [0, 1]) {
+    const r = ringFor(run.hintRing.shift, panel, 13);
+    ctx.save();
+    ctx.setLineDash([11, 8]);
+    inkRect(ctx, r.x, r.y, r.w, r.h, null, { lw: 4, r: 12, stroke: '#ffc857' });
     ctx.restore();
   }
 }
 
-function footer(ctx, run, muted) {
-  ctx.fillStyle = PRINT.slip;
-  ctx.fillRect(0, FOOTER_Y, BOARD_WIDTH, BOARD_HEIGHT - FOOTER_Y);
-  rule(ctx, 0, FOOTER_Y, BOARD_WIDTH, INK, 3);
-  const controls = `Click / Enter mark · Arrows aim · Shift fine · H hint · R restart · M ${muted ? 'unmute' : 'mute'} · Esc title`;
-  label(ctx, controls, 535, 780, 22, INK, UI_FONT, 600);
-  rect(ctx, 1076, 752, 182, 55, PRINT.paper, 5);
-  caps(ctx, 'Score', 1115, 779, 15, 1.1, PRINT.rust);
-  numeral(ctx, run.score, 1200, 779, 28);
+function drawPlate(ctx, room, panel) {
+  const x = PLATE.xs[panel];
+  inkRect(ctx, x, PLATE.y, PLATE.size, PLATE.size, RIM, { lw: 3, r: 4, stroke: INK });
+  ctx.drawImage(panel === 0 ? room.original : room.reprint, x + PLATE.rim, PLATE.y + PLATE.rim);
+  inkRect(ctx, x, PLATE.y, PLATE.size, PLATE.size, null, { lw: 3, r: 4, stroke: INK });
 }
 
-function sprig(ctx, x, y, direction) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(direction, 1);
-  strokeLine(ctx, [[0, 20], [21, 10], [39, -5], [56, -26]], PRINT.rust);
-  for (let i = 0; i < 3; i++) {
-    const dx = i * 14, dy = -i * 13;
-    poly(ctx, [[16 + dx, 12 + dy], [14 + dx, -4 + dy], [19 + dx, -12 + dy], [23 + dx, 5 + dy]], PRINT.gold);
-    poly(ctx, [[20 + dx, 12 + dy], [34 + dx, 8 + dy], [41 + dx, 12 + dy], [33 + dx, 17 + dy]], PRINT.gold);
-  }
-  ctx.restore();
+function drawAim(ctx, run) {
+  const aim = run.aim;
+  if (!aim) return;
+  const x = PLATE.xs[aim.panel] + PLATE.rim + aim.x;
+  const y = PLATE.y + PLATE.rim + aim.y;
+  inkLine(ctx, x - 9, y, x + 9, y, { lw: 2, colour: INK });
+  inkLine(ctx, x, y - 9, x, y + 9, { lw: 2, colour: INK });
+  inkCircle(ctx, x, y, 13, null, { lw: 2, stroke: INK });
 }
 
-function cover(ctx, folio) {
-  ctx.fillStyle = PRINT.paper;
-  ctx.fillRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
-  rect(ctx, 21, 21, 1238, 778, null, 3);
-  for (const x of [36, 1244]) {
-    diamond(ctx, x, 36, 4);
-    diamond(ctx, x, 784, 4);
-  }
-  caps(ctx, 'The Bakery Gazette', 56, 49, 16, 2.6, PRINT.rust, 'left');
-  caps(ctx, folio, 1224, 49, 16, 2.6, PRINT.rust, 'right');
-  rule(ctx, 54, 68, 1172, INK, 3);
-  rule(ctx, 54, 774, 1172, PRINT.rule);
-}
+function drawMasthead(ctx, run) {
+  ctx.fillStyle = PAPER;
+  ctx.fillRect(0, 0, BOARD.width, PLATE.y - 8);
 
-function button(ctx, text, y) {
-  const { x, width, height } = COVER_ACTION;
-  rect(ctx, x, y + 4, width, height, INK, 6);
-  rect(ctx, x, y, width, height, PRINT.gold, 6);
-  caps(ctx, text, x + width / 2, y + height / 2, 22, 2.4);
-}
+  ctx.fillStyle = INK;
+  ctx.font = `600 26px ${FONTS.ui}`;
+  ctx.textBaseline = 'alphabetic';
+  tracked(ctx, TEXT.title, 26, 36, 3.4);
 
-function titleCard(ctx, run, best) {
-  cover(ctx, 'First Edition  /  A Morning Puzzle');
-  caps(ctx, 'A Spot-the-Difference Serial', 640, 101, 19, 3.4, PRINT.rust);
-  numeral(ctx, GAME_NAME, 640, 171, 106);
-  sprig(ctx, 183, 180, 1);
-  sprig(ctx, 1097, 180, -1);
-  rule(ctx, 273, 232, 327);
-  rule(ctx, 680, 232, 327);
-  diamond(ctx, 640, 233, 7);
-  label(ctx, 'Two printings. One bakery morning.', 640, 267, 29);
-  label(ctx, 'Circle the hidden changes before the clock runs out.', 640, 302, 20, PRINT.dim, UI_FONT, 500);
+  const room = run.room();
+  ctx.fillStyle = DIM;
+  ctx.font = `600 17px ${FONTS.ui}`;
+  tracked(ctx, `ROOM ${room.meta.number} OF 3 · ${room.meta.title} · ${room.meta.place} · ${room.meta.set}`, 26, 68, 1.4);
 
-  for (let i = 0; i < run.rooms.length; i++) {
-    const room = run.rooms[i], x = 81 + i * 378;
-    rect(ctx, x + 4, 344, 362, 151, PRINT.rule, 5);
-    rect(ctx, x, 340, 362, 151, PRINT.white, 5);
-    rect(ctx, x, 340, 362, 40, room.palette.tile[0], 5);
-    caps(ctx, `0${i + 1}  /  ${room.hour}`, x + 181, 359, 16, 2.7);
-    label(ctx, room.name, x + 181, 415, 32);
-    caps(ctx, `${room.count} shifts  ·  ${room.grade}`, x + 181, 459, 16, 2, PRINT.rust);
+  // the hidden counter: the only big thing in the middle block, clear of the caption's end (564)
+  const hidden = run.hidden();
+  ctx.fillStyle = INK;
+  ctx.font = `700 64px ${FONTS.ui}`;
+  ctx.fillText(String(hidden), 604, 74);
+  const wide = ctx.measureText(String(hidden)).width;
+  ctx.font = `600 15px ${FONTS.ui}`;
+  tracked(ctx, TEXT.still, 604 + wide + 18, 46, 1.6);
+  tracked(ctx, TEXT.hidden, 604 + wide + 18, 66, 1.6);
+  ctx.fillStyle = DIM;
+  ctx.font = `600 14px ${FONTS.ui}`;
+  tracked(ctx, `${room.found.length} FOUND · ${hidden} HIDDEN`, 604, 88, 1.1);
+
+  // the clock and its draining bar
+  ctx.fillStyle = INK;
+  ctx.font = `700 40px ${FONTS.mono}`;
+  ctx.textAlign = 'right';
+  ctx.fillText(clockText(run.clock), 1254, 46);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = DIM;
+  ctx.font = `600 12px ${FONTS.ui}`;
+  const timeWidth = trackedWidth(ctx, TEXT.time, 2.2);
+  tracked(ctx, TEXT.time, 1254 - timeWidth, 58, 2.2);
+  // The bar sits right under the numerals, clear of the printing names on the masthead's last line.
+  inkRect(ctx, 900, 62, 354, 10, '#e2d8c2', { lw: 2, r: 5 });
+  const share = Math.max(0, Math.min(1, run.clock / RUN.clock));
+  if (share > 0.004) inkRect(ctx, 900, 62, Math.max(8, 354 * share), 10, '#f2c14e', { lw: 0, r: 5 });
+  // Quarter ticks, snapped to whole pixels so each is exactly 3 px wide at sheet size.
+  for (const at of [0.25, 0.5, 0.75]) {
+    inkRect(ctx, 900 + Math.round(354 * at) - 1, 62, 3, 10, INK, { lw: 0 });
   }
 
-  label(ctx, 'Click either print to mark  ·  Arrows aim, Shift moves less  ·  Enter / Space marks', 640, 549, 22, INK, UI_FONT, 600);
-  label(ctx, 'H hint  ·  R restart  ·  M mute  ·  Esc title', 640, 587, 20, PRINT.dim, UI_FONT, 600);
-  button(ctx, 'Press Enter to Open', COVER_ACTION.titleY);
-  caps(ctx, `Best score  /  ${best}`, 640, 735, 18, 2.3, PRINT.rust);
+  // The printing names sit on the masthead's bottom line, centred over their plate columns, so
+  // nothing is ever drawn on top of the art.
+  ctx.fillStyle = DIM;
+  ctx.font = `600 13px ${FONTS.ui}`;
+  for (const [centre, label] of [[322, 'ORIGINAL'], [958, `REPRINT · ${room.meta.count} CHANGES`]]) {
+    tracked(ctx, label, centre - trackedWidth(ctx, label, 1.6) / 2, 86, 1.6);
+  }
 }
 
-function resultPanel(ctx, run, best) {
-  const won = run.scene() === 'won';
-  cover(ctx, 'Final Edition  /  The Morning Report');
-  caps(ctx, won ? 'All Three Rooms Clear' : 'Out of Time', 640, 135, 23, 4.1, won ? PRINT.green : PRINT.red);
-  numeral(ctx, won ? 'The bakery opens!' : 'The press stopped.', 640, 226, 85);
-  label(ctx, won ? 'Every shift accounted for. Fresh sheets at the counter.' :
-    'Some shifts slipped through this edition. The ovens are still warm.', 640, 305, 22, PRINT.dim, UI_FONT, 500);
+function drawFooter(ctx, run) {
+  ctx.fillStyle = PAPER;
+  ctx.fillRect(0, FOOTER.top, BOARD.width, BOARD.height - FOOTER.top);
+  inkLine(ctx, 0, FOOTER.top, BOARD.width, FOOTER.top, { lw: 3, colour: INK });
 
-  const stats = [
-    ['Score', run.score], ['Shifts found', `${run.totalFound()} / ${run.totalShifts()}`],
-    ['Misses', run.misses], ['Best score', best],
-  ];
-  for (let i = 0; i < stats.length; i++) {
-    const [name, value] = stats[i], x = 93 + 278 * i;
-    rect(ctx, x, 376, 260, 146, i === 0 ? PRINT.gold : PRINT.white, 5);
-    caps(ctx, name, x + 130, 411, 17, 2.1);
-    numeral(ctx, value, x + 130, 469, 49);
+  // the coach line sits between the plate row and the footer controls
+  if (run.coach) {
+    ctx.fillStyle = INK;
+    ctx.font = `700 18px ${FONTS.ui}`;
+    const width = trackedWidth(ctx, run.coach, 2.4);
+    tracked(ctx, run.coach, 640 - width / 2, 750, 2.4);
   }
-  button(ctx, 'Press R to Bake Again', COVER_ACTION.resultY);
-  caps(ctx, 'Esc  /  Return to the cover', 640, 724, 17, 2, PRINT.rust);
+
+  ctx.fillStyle = DIM;
+  ctx.font = `500 16px ${FONTS.ui}`;
+  const controlsEnd = 26 + tracked(ctx, TEXT.controls, 26, 792, 0.7);
+
+  // room chips, placed in the gap between the controls and the score block
+  const chips = run.rooms.map((room, index) => ({
+    label: `ROOM ${room.meta.number} · ${room.meta.count}`,
+    current: index === run.index && run.status === 'play',
+    cleared: run.cleared.includes(index),
+  }));
+  ctx.font = `700 14px ${FONTS.ui}`;
+  const widths = chips.map((chip) => trackedWidth(ctx, chip.label, 1.4) + 26);
+  const total = widths.reduce((a, b) => a + b, 0) + (chips.length - 1) * 10;
+  let x = Math.max(controlsEnd + 18, 640 - total / 2);
+  chips.forEach((chip, i) => {
+    const w = widths[i];
+    inkRect(ctx, x, 768, w, 30, chip.current ? INK : PAPER, { lw: 2, r: 15 });
+    ctx.fillStyle = chip.current ? '#f6efdc' : DIM;
+    tracked(ctx, chip.label, x + 13, 788, 1.4);
+    if (chip.cleared) {
+      inkLine(ctx, x + w - 17, 783, x + w - 13, 788, { lw: 3, colour: '#ff6b57' });
+      inkLine(ctx, x + w - 13, 788, x + w - 7, 777, { lw: 3, colour: '#ff6b57' });
+    }
+    x += w + 10;
+  });
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = INK;
+  ctx.font = `700 18px ${FONTS.ui}`;
+  ctx.fillText(`SCORE ${run.score}`, 1254, 780);
+  ctx.fillStyle = DIM;
+  ctx.font = `500 13px ${FONTS.ui}`;
+  ctx.fillText(`MISSES ${run.misses}`, 1254, 800);
+  ctx.textAlign = 'left';
 }
 
-export function paintFrame(ctx, run, { lens = null, best = 0, muted = false } = {}) {
-  if (run.scene() === 'title') {
-    titleCard(ctx, run, best);
-  } else if (run.scene() !== 'play') {
-    resultPanel(ctx, run, best);
-  } else {
-    ctx.fillStyle = PRINT.paper;
-    ctx.fillRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
-    masthead(ctx, run);
-    caption(ctx, 0, 'As Printed');
-    caption(ctx, 1, `With ${run.here().length} Shifts`);
-    roomPlates(ctx, run, lens);
-    footer(ctx, run, muted);
-  }
+// A slim 64 px strip across the top of the plate row: it leaves every ring in the room below it.
+function drawBand(ctx, title, sub) {
+  const left = PLATE.xs[0] + PLATE.rim;
+  const right = PLATE.xs[1] + PLATE.size - PLATE.rim;
+  ctx.fillStyle = 'rgba(20,30,34,0.46)';
+  ctx.fillRect(left, PLATE.y + PLATE.rim, right - left, 64);
+  ctx.fillStyle = '#f6efdc';
+  ctx.font = `700 25px ${FONTS.ui}`;
+  const width = trackedWidth(ctx, title, 2.6);
+  tracked(ctx, title, 640 - width / 2, PLATE.y + PLATE.rim + 30, 2.6);
+  ctx.font = `600 15px ${FONTS.ui}`;
+  const small = trackedWidth(ctx, sub, 2);
+  tracked(ctx, sub, 640 - small / 2, PLATE.y + PLATE.rim + 52, 2);
+}
+
+export function paintFrame(ctx, run) {
+  ctx.fillStyle = PAPER;
+  ctx.fillRect(0, 0, BOARD.width, BOARD.height);
+  drawMasthead(ctx, run);
+  drawPlate(ctx, run.room(), 0);
+  drawPlate(ctx, run.room(), 1);
+  if (run.status === 'won') drawBand(ctx, TEXT.win, TEXT.endLine);
+  else if (run.status === 'lost') drawBand(ctx, TEXT.lose, 'PRESS R TO PRINT IT AGAIN');
+  drawHint(ctx, run);
+  drawMarks(ctx, run);
+  drawAim(ctx, run);
+  drawFooter(ctx, run);
 }

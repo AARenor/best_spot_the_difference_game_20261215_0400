@@ -1,70 +1,79 @@
-export const BOARD_WIDTH = 1280;
-export const BOARD_HEIGHT = 820;
-export const MASTHEAD_HEIGHT = 78;
-export const FOOTER_Y = 740;
-export const PLATE_SIZE = 628;
-export const LEFT_X = 6;
-export const RIGHT_X = 646;
-export const PLATE_Y = 106;
-export const PLATE_RIM = 5;
-export const PLATE_X = [LEFT_X, RIGHT_X];
-export const COVER_ACTION = { x: 415, width: 450, height: 62, titleY: 628, resultY: 610 };
+// Every colour, number and label the game draws from. Nothing else hard-codes a size.
 
-export const MARK_RADIUS = 22;
-export const HIT_REACH = 40;
-export const HINT_RADIUS = 40;
-export const MIN_SHIFT_SPACING = 60;
-export const MIN_CHANGED_PIXELS = 140;
-export const DIFF_THRESHOLD = 42;
+export const BOARD = { width: 1280, height: 820 };
 
-export const CLOCK_SECONDS = 119;
-export const ROOM_BONUS_SECONDS = 6;
-export const MISS_SECONDS = 4;
-export const HINT_SECONDS = 6;
-export const HINTS_PER_ROOM = 3;
-export const HINT_RING_SECONDS = 5;
-export const FIND_POINTS = 100;
-export const STREAK_STEP_POINTS = 20;
-export const CLEAR_POINTS = 150;
-export const STREAK_WINDOW = 5;
-export const BURST_SECONDS = 0.6;
-export const CHIP_SECONDS = 1.15;
+// Plate row: two 628 px plates with a 6 px ink rim, 8 px gutter, 8 px page margin.
+export const PLATE = { size: 628, y: 100, xs: [8, 644], rim: 6 };
+export const SCENE = PLATE.size - PLATE.rim * 2; // 616, the room's own coordinate space
+export const FOOTER = { top: 728 };
 
-export const DISPLAY_FONT = 'Georgia, serif';
-export const UI_FONT = 'system-ui, sans-serif';
-export const CLOCK_FONT = 'monospace';
-export const INK = '#2c211c';
+export const INK = '#22333a';
+export const DIM = '#4a5f63';
+export const PAPER = '#f3ecdc';
+export const RIM = '#1b2830';
 
-export const PRINT = {
-  paper: '#f6e9ce', slip: '#ebd8b3', rule: '#ac8b61', gold: '#edb955',
-  rust: '#914b36', red: '#a43e33', green: '#3e5b47', dim: '#5e493a', white: '#fff9e9',
+export const BASE = {
+  ink: INK, paper: PAPER, rim: RIM, dim: DIM,
+  glass: '#2f6f6a', leaf: '#4f8f5a', leafHi: '#8fc07a', leafLo: '#2f6248',
+  terra: '#c96a45', terraHi: '#e39068', cream: '#f6efdc', water: '#7fb4c4',
+  sun: '#f2c14e', coral: '#ff6b57', amber: '#ffc857',
+  flame: '#f0863a', // lamp and lantern light: coral is reserved for the found mark
+  coolClay: '#ab9189', // the dawn pot's cooler clay, mixed from terra and water
 };
 
-export const DOUGH = {
-  wall: '#ead3a5', plaster: '#f4dfb7', grout: '#917960',
-  tile: ['#b2b69a', '#c4c6a9', '#a2ad93'], floor: ['#bc8c65', '#c89a71', '#ad7b59'],
-  grain: '#845c46', oak: '#a7623e', honey: '#d8a066', endgrain: '#79482f',
-  sage: '#668476', rust: '#a74f39', wine: '#774047', sky: '#779ca4',
-  sunrise: '#efb755', roof: '#536765', cream: '#f5e1b5', gold: '#eab252',
-  crust: '#bb793f', forest: '#495e4a',
+export const LIGHT = {
+  dawn: { sky: '#cfe0e4', wall: '#e8e2cf', light: '#dfe9e6', shadow: '#b8c6c2' },
+  noon: { sky: '#bfe3ea', wall: '#f6efdc', light: '#ffffff', shadow: '#cdd8d4' },
+  dusk: { sky: '#f0c3a8', wall: '#e6d3bd', light: '#f7dcb8', shadow: '#b7988c' },
 };
 
-export const EMBER = {
-  wall: '#ddaa8d', plaster: '#ecc1a5', grout: '#845f58',
-  tile: ['#849a92', '#a4ada0', '#728d86'], floor: ['#a77760', '#bb8d71', '#b18168'],
-  grain: '#744f44', oak: '#935841', honey: '#d49560', endgrain: '#714331',
-  sage: '#667f78', rust: '#b55b40', wine: '#783e48', sky: '#96aead',
-  sunrise: '#f4c274', roof: '#6b5c61', cream: '#f7dcb1', gold: '#eab04d',
-  crust: '#b76a3a', forest: '#465d54',
+export function paletteFor(name) {
+  return { ...BASE, ...LIGHT[name] };
+}
+
+export const ROOMS = [
+  { id: 'dawn', number: 1, title: 'DAWN', place: 'POTTING BENCH', light: 'dawn', count: 5, set: 'GENTLE SET' },
+  { id: 'noon', number: 2, title: 'NOON', place: 'THE STAGING SHELF', light: 'noon', count: 7, set: 'BUSY SET' },
+  { id: 'dusk', number: 3, title: 'DUSK', place: 'THE POND CORNER', light: 'dusk', count: 9, set: 'TRICKY SET' },
+];
+
+export const RUN = {
+  clock: 140,
+  roomBonus: 6,
+  missSeconds: 5,
+  hintSeconds: 6,
+  hintsPerRoom: 2,
+  hintRing: 4,
+  findPoints: 100,
+  fastPoints: 20,
+  fastWindow: 5,
+  clearPoints: 150,
+  reach: 34,
 };
 
-export const SUNLIT = {
-  wall: '#efd595', plaster: '#f6e2ae', grout: '#8b8262',
-  tile: ['#a7c7ae', '#c6d1ad', '#91b5a2'], floor: ['#c39566', '#d2a574', '#b8855f'],
-  grain: '#8b6349', oak: '#a46c49', honey: '#dfa568', endgrain: '#784e38',
-  sage: '#609482', rust: '#b65e44', wine: '#764354', sky: '#90bbc0',
-  sunrise: '#f6c650', roof: '#65817a', cream: '#f9e8bc', gold: '#eeb84e',
-  crust: '#ba7739', forest: '#406253',
+// The found-change mark: an ink box ring with a white inner stroke, and a coral disc on the ring's
+// top-right corner. Sized to still read when the frame is shown at 60 percent.
+export const MARKS = {
+  grow: 10, inkRing: 7, whiteRing: 4, radius: 12,
+  disc: 11, discRing: 3, discOut: 4, check: 6, tick: 3, shrink: 2,
 };
 
-export const ROOM_PALETTES = [DOUGH, EMBER, SUNLIT];
+export const MEASURE = { threshold: 14, minPixels: 140 };
+
+export const FONTS = {
+  ui: '"Helvetica Neue", "Segoe UI", Arial, sans-serif',
+  mono: '"DejaVu Sans Mono", "SFMono-Regular", Menlo, monospace',
+};
+
+export const TEXT = {
+  title: 'GLASSHOUSE NINE',
+  still: 'STILL',
+  hidden: 'HIDDEN',
+  time: 'TIME LEFT',
+  controls: 'CLICK A CHANGE IN EITHER PLATE · H HINT · M MUTE',
+  win: 'ALL THREE ROOMS CLEARED',
+  lose: 'OUT OF TIME',
+  endLine: '9 FOUND · 0 HIDDEN · SCORE 3480',
+  startCoach: 'FIND 5 CHANGES',
+  playCoach: 'THREE MORE IN THIS ROOM',
+};

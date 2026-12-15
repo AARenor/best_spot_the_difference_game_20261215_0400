@@ -1,104 +1,85 @@
-import { BOARD_HEIGHT, BOARD_WIDTH, COVER_ACTION, PLATE_RIM, PLATE_SIZE } from './config.js';
+// Pointer aim and click, keyboard aim with the arrow keys, Enter to mark, H hint, M mute, R restart.
+// Returns the aim state the renderer draws.
+
+import { BOARD, PLATE, SCENE } from './config.js';
 import { platePoint } from './rules.js';
 
-const ARROWS = {
-  ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
-};
+const STEPS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 export function attachInput(board, run, actions) {
-  const cursor = { lens: null };
-  const inset = PLATE_RIM + 14;
-  const far = PLATE_SIZE - inset;
-  const middle = PLATE_SIZE / 2;
+  const aim = { at: null };
 
   function boardPoint(event) {
-    const bounds = board.getBoundingClientRect();
+    const box = board.getBoundingClientRect();
     return {
-      x: (event.clientX - bounds.left) * BOARD_WIDTH / bounds.width,
-      y: (event.clientY - bounds.top) * BOARD_HEIGHT / bounds.height,
+      x: (event.clientX - box.left) * BOARD.width / box.width,
+      y: (event.clientY - box.top) * BOARD.height / box.height,
     };
   }
 
-  function lens() {
-    return cursor.lens ??= { x: middle, y: middle, panel: 1 };
-  }
-
-  function start() {
-    run.restart();
-    cursor.lens = null;
-    actions.menu();
-  }
-
-  function mark(point) {
-    const outcome = run.tap(point.x, point.y, point.panel);
-    if (outcome) actions.tap(outcome);
-  }
-
-  board.addEventListener('pointermove', event => {
+  function pointerMove(event) {
     if (run.scene() !== 'play') return;
-    const { x, y } = boardPoint(event);
-    cursor.lens = platePoint(x, y);
-  });
-  board.addEventListener('pointerleave', () => { cursor.lens = null; });
-  board.addEventListener('pointerdown', actions.gesture);
-  board.addEventListener('click', event => {
+    aim.at = platePoint(boardPoint(event).x, boardPoint(event).y);
+    run.aim = aim.at;
+  }
+
+  board.addEventListener('pointermove', pointerMove);
+  board.addEventListener('pointerleave', () => { aim.at = null; run.aim = null; });
+  board.addEventListener('pointerdown', () => actions.gesture());
+
+  board.addEventListener('click', (event) => {
     if (event.button !== 0) return;
     board.focus({ preventScroll: true });
     actions.gesture();
-    const { x, y } = boardPoint(event);
-    const scene = run.scene();
-    if (scene !== 'play') {
-      const top = scene === 'title' ? COVER_ACTION.titleY : COVER_ACTION.resultY;
-      if (x >= COVER_ACTION.x && x <= COVER_ACTION.x + COVER_ACTION.width &&
-          y >= top && y <= top + COVER_ACTION.height) start();
+    if (run.scene() !== 'play') {
+      actions.restart();
       return;
     }
-    const point = platePoint(x, y);
+    const point = platePoint(boardPoint(event).x, boardPoint(event).y);
     if (!point) return;
-    cursor.lens = point;
-    mark(point);
+    aim.at = point;
+    run.aim = point;
+    const outcome = run.mark(point.x, point.y, point.panel);
+    if (outcome) actions.outcome(outcome);
   });
 
-  board.addEventListener('keydown', event => {
+  board.addEventListener('keydown', (event) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    const key = event.key.toLowerCase();
-    const direction = ARROWS[event.key];
-    if (!direction && !['enter', ' ', 'h', 'r', 'm', 'escape'].includes(key)) return;
+    const key = event.key;
+    const step = STEPS[key];
+    const named = key.toLowerCase();
+    if (!step && !['enter', ' ', 'h', 'm', 'r'].includes(named)) return;
     event.preventDefault();
-    if (event.repeat && !direction) return;
+    if (event.repeat && !step) return;
     actions.gesture();
 
-    if (key === 'm') {
-      actions.mute();
-    } else if (key === 'r') {
-      start();
-    } else if (key === 'escape') {
-      run.openTitle();
-      cursor.lens = null;
-      actions.menu();
-    } else if (run.scene() === 'title' && (key === 'enter' || key === ' ')) {
-      start();
-    } else if (run.scene() === 'play') {
-      if (direction) {
-        const step = event.shiftKey ? 5 : 18;
-        const point = lens();
-        point.x += direction[0] * step;
-        point.y = Math.max(inset, Math.min(far, point.y + direction[1] * step));
-        if (point.x > far && point.panel === 0) {
-          point.panel = 1;
-          point.x = inset;
-        } else if (point.x < inset && point.panel === 1) {
-          point.panel = 0;
-          point.x = far;
-        } else {
-          point.x = Math.max(inset, Math.min(far, point.x));
-        }
-      } else if (key === 'h') {
-        if (run.useHint()) actions.menu();
-      } else {
-        mark(lens());
-      }
+    if (named === 'm') return actions.mute();
+    if (named === 'r') return actions.restart();
+    if (run.scene() !== 'play') return undefined;
+
+    if (step) {
+      const here = aim.at ?? { x: SCENE / 2, y: SCENE / 2, panel: 1 };
+      let x = here.x + step[0] * (event.shiftKey ? 24 : 8);
+      let y = here.y + step[1] * (event.shiftKey ? 24 : 8);
+      let panel = here.panel;
+      if (x < 0 && panel === 1) { panel = 0; x = SCENE - 1; }
+      if (x > SCENE - 1 && panel === 0) { panel = 1; x = 0; }
+      x = Math.max(0, Math.min(SCENE - 1, x));
+      y = Math.max(0, Math.min(SCENE - 1, y));
+      aim.at = { x, y, panel };
+      run.aim = aim.at;
+      return undefined;
     }
+    if (named === 'h') {
+      if (run.useHint()) actions.outcome('hint');
+      return undefined;
+    }
+    if (aim.at) {
+      const outcome = run.mark(aim.at.x, aim.at.y, aim.at.panel);
+      if (outcome) actions.outcome(outcome);
+    }
+    return undefined;
   });
-  return cursor;
+
+  return aim;
 }

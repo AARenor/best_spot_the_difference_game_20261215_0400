@@ -1,472 +1,492 @@
-import { CLOCK_FONT, INK, PRINT, UI_FONT } from './config.js';
-import { bell as dome, caps, disc, inkPath, label, pen, poly, rect, strokeLine } from './paint.js';
+// One draw function per prop kind. Signature: (ctx, palette, box, variant), variant 0 = original,
+// variant 1 = the reprint with that prop's change. A prop that moves restores its own backdrop first,
+// so every changed pixel stays inside the prop's box and is attributed to it by measure.js.
 
-function motif(width, height, draw) {
-  function painter(ctx, palette, box, variant = 0) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(box.x, box.y, box.w, box.h);
-    ctx.clip();
-    ctx.translate(box.x, box.y);
-    if (box.w !== width || box.h !== height) ctx.scale(box.w / width, box.h / height);
-    draw(ctx, palette, variant);
-    ctx.restore();
-  }
-  return Object.assign(painter, { width, height });
+import {
+  glow, inkCircle, inkEllipse, inkLine, inkRect, leafPath, potPath, tint, wash,
+} from './ink.js';
+
+function at(b, w, h) {
+  return { x: b.x + (b.w - w) / 2, y: b.y + (b.h - h) / 2 };
 }
 
-function leaf(ctx, x, y, dx, dy, fill) {
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.quadraticCurveTo(x + dx * 0.3 + dy * 0.43, y + dy * 0.3 - dx * 0.43, x + dx, y + dy);
-  ctx.quadraticCurveTo(x + dx * 0.7 - dy * 0.43, y + dy * 0.7 + dx * 0.43, x, y);
-  inkPath(ctx, fill);
+// A prop that changes position paints the wall back over its box, then its own ledges, so both
+// plates carry the same backdrop and only the prop itself differs.
+function backdrop(ctx, p, b) {
+  if (!b.back) return;
+  ctx.fillStyle = p[b.back];
+  ctx.fillRect(b.x, b.y, b.w, b.h);
+  for (const ledge of b.ledges ?? []) shelfBoard(ctx, p, ledge.x, ledge.y, ledge.w, ledge.h);
 }
 
-function bread(ctx, p, x, y, w, h) {
-  ctx.beginPath();
-  ctx.moveTo(x + 4, y + h);
-  ctx.bezierCurveTo(x - 9, y + h * 0.49, x + w * 0.13, y, x + w * 0.47, y);
-  ctx.bezierCurveTo(x + w * 0.8, y, x + w + 4, y + h * 0.38, x + w - 2, y + h);
-  ctx.closePath();
-  inkPath(ctx, p.crust);
-  for (let i = 1; i <= 3; i++) {
-    const slash = x + w * (0.15 + 0.17 * i);
-    strokeLine(ctx, [[slash - w * 0.06, y + h * 0.48], [slash, y + h * 0.28], [slash + w * 0.06, y + h * 0.18]], p.cream);
-  }
+function shelfBoard(ctx, p, x, y, w, h = 14) {
+  inkRect(ctx, x, y, w, h, p.terra, { r: 3 });
+  inkLine(ctx, x + 6, y + h - 4, x + w - 6, y + h - 4, { lw: 2, colour: p.terraHi });
 }
 
-const casement = motif(180, 166, (ctx, p, variant) => {
-  rect(ctx, 10, 4, 160, 148, p.oak, 6);
-  rect(ctx, 19, 13, 142, 128, p.sky, 3);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(21, 15, 138, 124);
-  ctx.clip();
-  const sunX = variant === 1 ? 128 : 52;
-  disc(ctx, sunX, 47, 19, p.sunrise);
-  strokeLine(ctx, [[25, 82], [63, 82]], p.cream);
-  strokeLine(ctx, [[104, 35], [117, 35]], p.cream);
-  poly(ctx, [[15, 114], [45, 98], [63, 101], [105, 88], [177, 114], [177, 144], [15, 144]], p.sage);
-  poly(ctx, [[19, 125], [41, 106], [63, 125], [63, 145], [19, 145]], p.roof);
-  poly(ctx, [[110, 125], [137, 108], [163, 128], [163, 145], [110, 145]], p.roof);
-  strokeLine(ctx, [[40, 130], [48, 130]], p.cream);
-  strokeLine(ctx, [[134, 133], [143, 133]], p.cream);
-  ctx.restore();
-  rect(ctx, 85, 13, 10, 131, p.honey, 2);
-  rect(ctx, 18, 83, 144, 9, p.honey, 2);
-  if (variant === 2) {
-    poly(ctx, [[96, 93], [158, 93], [151, 129], [103, 140]], p.sky);
-    poly(ctx, [[96, 93], [103, 140], [111, 130], [107, 96]], p.honey);
-    strokeLine(ctx, [[115, 123], [144, 116]], p.cream);
-  }
-  rect(ctx, 4, 145, 172, 16, p.honey, 3);
-  strokeLine(ctx, [[15, 150], [165, 150]], p.cream);
-});
+// --- room 1: potting bench -------------------------------------------------
 
-const picture = motif(90, 94, (ctx, p, variant) => {
-  const top = variant === 1 ? 8 : 26;
-  disc(ctx, 45, 4, 2, p.endgrain);
-  strokeLine(ctx, [[29, top + 5], [45, 5], [61, top + 5]]);
-  rect(ctx, 5, top, 80, 85 - top, p.endgrain, 4);
-  rect(ctx, 12, top + 7, 66, 71 - top, p.cream, 2);
-  bread(ctx, p, 20, (top + 73) / 2 - 7, 51, 18);
-  if (variant === 1) strokeLine(ctx, [[33, 65], [57, 65]], p.crust);
-});
-
-const clock = motif(86, 84, (ctx, p, variant) => {
-  disc(ctx, 43, 42, 38, p.endgrain);
-  disc(ctx, 43, 42, 31, variant === 2 ? p.gold : p.cream);
-  for (let i = 0; i < 12; i++) {
-    const angle = i * Math.PI / 6;
-    const c = Math.cos(angle), s = Math.sin(angle), inner = i % 3 === 0 ? 21 : 24;
-    strokeLine(ctx, [[43 + c * inner, 42 + s * inner], [43 + c * 26, 42 + s * 26]]);
-  }
-  strokeLine(ctx, variant === 1 ? [[59, 39], [43, 42], [31, 23]] : [[28, 50], [43, 42], [50, 20]], INK, 4);
-  disc(ctx, 43, 42, 3.5, p.rust);
-});
-
-const lamp = motif(102, 151, (ctx, p, variant) => {
-  const y = variant === 1 ? 92 : 67;
-  strokeLine(ctx, [[51, 0], [51, y + 7]], INK, 4);
-  rect(ctx, 42, y - 9, 18, 15, p.endgrain, 4);
-  disc(ctx, 51, y + 35, 13, p.cream, 12);
-  dome(ctx, 7, y, 88, 34, variant === 2 ? p.rust : p.forest);
-  disc(ctx, 51, y + 34, 44, p.honey, 5);
-  strokeLine(ctx, [[24, y + 20], [28, y + 14], [37, y + 9]], p.cream);
-});
-
-const apron = motif(103, 149, (ctx, p, variant) => {
-  disc(ctx, 51, 6, 3.5, p.honey);
-  pen(ctx, 6);
-  ctx.beginPath();
-  ctx.moveTo(36, 44);
-  ctx.bezierCurveTo(35, 28, 64, -11, 67, 44);
+function pot(ctx, p, b, v) {
+  const w = Math.min(b.w, 68);
+  const h = Math.min(b.h, 66);
+  const { x, y } = at(b, w, h);
+  const body = v ? p.coolClay : p.terra;
+  const lip = v ? tint(p.coolClay, p.light, 0.32) : p.terraHi;
+  potPath(ctx, x, y + 8, w, h - 8, 14);
+  ctx.fillStyle = body;
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = p.ink;
   ctx.stroke();
-  poly(ctx, [[23, 79], [5, 96], [19, 96], [27, 88]], p.cream);
-  poly(ctx, [[78, 79], [98, 91], [98, 101], [75, 89]], p.cream);
-  ctx.beginPath();
-  ctx.moveTo(35, 42);
-  ctx.lineTo(68, 42);
-  ctx.quadraticCurveTo(67, 69, 84, 79);
-  ctx.lineTo(91, 137);
-  ctx.quadraticCurveTo(52, 151, 13, 137);
-  ctx.lineTo(20, 79);
-  ctx.quadraticCurveTo(36, 68, 35, 42);
-  ctx.closePath();
-  inkPath(ctx, p.rust);
-  strokeLine(ctx, [[23, 130], [50, 134], [81, 130]], p.cream);
-  if (variant !== 1) rect(ctx, 36, 88, 32, 30, p.honey, 4);
-});
+  inkRect(ctx, x - 4, y, w + 8, 16, lip, { r: 4 });
+  inkEllipse(ctx, x + w / 2, y + 2, w * 0.34, 5, p.ink, { lw: 0 });
+}
 
-const jar = motif(66, 81, (ctx, p, variant) => {
-  rect(ctx, 8, 15, 50, 64.5, p.wine, 12);
-  strokeLine(ctx, [[16, 29], [16, 55]], p.cream);
-  if (variant !== 2) {
-    rect(ctx, 8, 38, 50, 23, p.cream, 3);
-    leaf(ctx, 27, 54, 14, -10, p.sage);
-  }
-  rect(ctx, 6, 6, 54, 15, variant === 1 ? p.gold : p.sage, 5);
-  strokeLine(ctx, [[15, 12], [50, 12]], p.cream);
-});
-
-const tin = motif(68, 74, (ctx, p, variant) => {
-  const top = variant === 1 ? 19 : 6;
-  rect(ctx, 8, top + 5, 52, 67.5 - top, p.sage, 9);
-  if (variant !== 2) {
-    rect(ctx, 16, 34, 36, 26, p.cream, 5);
-    poly(ctx, [[34, 39], [43, 47], [34, 55], [25, 47]], p.gold);
-  }
-  rect(ctx, 5, top, 58, 15, p.forest, 6);
-  strokeLine(ctx, [[14, top + 5], [53, top + 5]], p.cream);
-});
-
-const bowls = motif(88, 70, (ctx, p, variant) => {
-  const tier = (y, fill, w) => {
-    const x = (88 - w) / 2;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.quadraticCurveTo(x + 5, y + 18, x + 17, y + 19.5);
-    ctx.lineTo(x + w - 17, y + 19.5);
-    ctx.quadraticCurveTo(x + w - 4, y + 18, x + w, y);
-    ctx.closePath();
-    inkPath(ctx, fill);
-    disc(ctx, 44, y, w / 2, p.cream, 5);
-  };
-  tier(49, p.forest, 79);
-  tier(30, p.sage, 68);
-  if (variant !== 1) tier(11, variant === 2 ? p.gold : p.rust, 57);
-});
-
-const loafboard = motif(154, 83, (ctx, p, variant) => {
-  rect(ctx, 4, 57, 145, 24.5, p.oak, 8);
-  strokeLine(ctx, [[15, 74], [39, 74], [43, 72]], p.honey);
-  if (variant === 2) {
-    bread(ctx, p, 13, 16, 81, 44);
-    disc(ctx, 93, 42, 10, p.cream, 18);
-    ctx.save();
-    ctx.translate(111, 52);
-    ctx.rotate(0.33);
-    disc(ctx, 0, 0, 12, p.cream, 17);
-    strokeLine(ctx, [[-3, -6], [-3, 5]], p.honey);
-    ctx.restore();
-  } else {
-    bread(ctx, p, 14, 14, 112, 47);
-  }
-  if (variant !== 1) {
-    poly(ctx, [[68, 71], [79, 64], [125, 62], [125, 69], [82, 74]], p.cream);
-    rect(ctx, 117, 61, 29, 10, p.endgrain, 4);
-  }
-});
-
-const flour = motif(96, 95, (ctx, p, variant) => {
-  const t = variant === 1 ? 21 : 5;
-  const inset = variant === 1 ? 9 : 0;
-  ctx.beginPath();
-  ctx.moveTo(15 + inset, t + 5);
-  ctx.lineTo(78 - inset, t + 5);
-  ctx.quadraticCurveTo(79 - inset, t + 24, 86 - inset, 63);
-  ctx.quadraticCurveTo(94 - inset, 87, 81 - inset, 93.5);
-  ctx.lineTo(15 + inset, 93.5);
-  ctx.quadraticCurveTo(3 + inset, 90, 8 + inset, 67);
-  ctx.quadraticCurveTo(14 + inset, 36, 15 + inset, t + 5);
-  ctx.closePath();
-  inkPath(ctx, p.cream);
-  poly(ctx, [[15 + inset, t + 4], [78 - inset, t], [80 - inset, t + 15], [25 + inset, t + 20]], p.honey);
-  const labelWidth = variant === 1 ? 53 : 58;
-  rect(ctx, 48 - labelWidth / 2, 46 + inset, labelWidth, 23, p.gold, 4);
-  label(ctx, 'FLOUR', 48, 58 + inset, 15, INK, CLOCK_FONT);
-  strokeLine(ctx, [[26 + inset, 81], [46, 85], [69 - inset, 80]], p.crust);
-});
-
-const mixer = motif(124, 111, (ctx, p, variant) => {
-  rect(ctx, 83, 31, 28, 68, p.forest, 8);
-  rect(ctx, 8, 96, 108, 13.5, p.forest, 5);
-  ctx.save();
-  ctx.translate(94, 38);
-  if (variant === 1) ctx.rotate(0.32);
-  strokeLine(ctx, [[-53, 2], [-53, 33]], INK, 5);
-  disc(ctx, -53, 30, 8, p.cream, 6);
-  rect(ctx, -76, -17, 91, 28, p.rust, 12);
-  disc(ctx, 0, -3, 7, p.gold);
-  strokeLine(ctx, [[-66, -8], [-40, -8]], p.cream);
-  ctx.restore();
-  ctx.beginPath();
-  ctx.moveTo(14, 66);
-  ctx.quadraticCurveTo(19, 90, 31, 96);
-  ctx.lineTo(65, 96);
-  ctx.quadraticCurveTo(78, 90, 82, 66);
-  ctx.closePath();
-  inkPath(ctx, p.sage);
-  disc(ctx, 48, 66, 34, p.cream, 6);
-  strokeLine(ctx, [[26, 80], [32, 86], [51, 87]], p.cream);
-});
-
-const cup = motif(91, 59, (ctx, p, variant) => {
-  const x = variant === 1 ? 37 : 49;
-  const y = variant === 2 ? 11 : 0;
-  if (variant !== 2) disc(ctx, 45, 49, 39, p.cream, 8.5);
-  disc(ctx, x + 24, 34 + y, 11, p.gold, 8);
-  disc(ctx, x + 25, 34 + y, 4.5, p.wall, 3.5);
-  ctx.beginPath();
-  ctx.moveTo(x - 24, 25 + y);
-  ctx.quadraticCurveTo(x - 23, 44 + y, x - 13, 46.5 + y);
-  ctx.lineTo(x + 13, 46.5 + y);
-  ctx.quadraticCurveTo(x + 22, 43 + y, x + 23, 25 + y);
-  ctx.closePath();
-  inkPath(ctx, p.rust);
-  disc(ctx, x, 25 + y, 23, p.endgrain, 5);
-  strokeLine(ctx, [[x - 7, 17 + y], [x - 9, 12 + y], [x - 5, 6 + y]], p.cream);
-  strokeLine(ctx, [[x + 5, 15 + y], [x + 3, 10 + y], [x + 7, 4 + y]], p.cream);
-});
-
-const herb = motif(79, 104, (ctx, p, variant) => {
-  const top = variant === 2 ? 49 : 62;
-  strokeLine(ctx, [[38, top + 4], [34, 38], [39, 14]], p.forest, 4);
-  strokeLine(ctx, [[44, top + 3], [52, 39], [65, 26]], p.forest, 4);
-  strokeLine(ctx, [[33, top + 2], [22, 43], [14, 32]], p.forest, 4);
-  leaf(ctx, 37, 26, 7, -21, p.sage);
-  leaf(ctx, 25, 47, -17, -19, p.sage);
-  leaf(ctx, 55, 37, 15, -16, p.sage);
-  if (variant !== 1) {
-    leaf(ctx, 35, 41, -15, -19, p.forest);
-    leaf(ctx, 35, 36, 16, -16, p.sage);
-    leaf(ctx, 48, 49, 20, -8, p.forest);
-    leaf(ctx, 26, 49, -19, -4, p.forest);
-  }
-  if (variant === 2) rect(ctx, 19, 87, 42, 15.5, p.endgrain, 3);
-  poly(ctx, [[13, top + 5], [66, top + 5], [58, top + 40.5], [21, top + 40.5]], p.rust);
-  rect(ctx, 12, top, 55, 11, p.crust, 3);
-  strokeLine(ctx, [[24, top + 18], [28, top + 32]], p.honey);
-});
-
-const stool = motif(88, 94, (ctx, p, variant) => {
-  const y = variant === 1 ? 29 : 13;
-  strokeLine(ctx, [[18, 64], [69, 64]], INK, 10);
-  strokeLine(ctx, [[18, 64], [69, 64]], p.honey, 4);
-  poly(ctx, [[23, y + 5], [32, y + 5], [23, 92.5], [11, 92.5]], p.oak);
-  poly(ctx, [[56, y + 5], [65, y + 5], [77, 92.5], [65, 92.5]], p.oak);
-  rect(ctx, 5, y, 78, 16, p.honey, 6);
-  strokeLine(ctx, [[17, y + 5], [50, y + 5]], p.cream);
-});
-
-const cat = motif(134, 76, (ctx, p, variant) => {
-  function tail() {
-    ctx.beginPath();
-    ctx.moveTo(98, 53);
-    if (variant === 1) ctx.bezierCurveTo(122, 60, 109, 71, 83, 65);
-    else ctx.bezierCurveTo(125, 63, 136, 46, 119, 38);
-    ctx.stroke();
-  }
-  pen(ctx, 13);
-  tail();
-  pen(ctx, 7, p.crust);
-  tail();
-  ctx.beginPath();
-  ctx.moveTo(15, 63);
-  ctx.bezierCurveTo(23, 51, 38, 54, 42, 41);
-  ctx.bezierCurveTo(55, 17, 105, 19, 111, 51);
-  ctx.quadraticCurveTo(116, 74, 90, 74.5);
-  ctx.lineTo(24, 74.5);
-  ctx.quadraticCurveTo(13, 74.5, 15, 63);
-  ctx.closePath();
-  inkPath(ctx, p.crust);
-  if (variant === 1) {
-    strokeLine(ctx, [[94, 51], [101, 57], [95, 64], [82, 65]]);
-    strokeLine(ctx, [[103, 53], [105, 60], [101, 66]], p.cream);
-  }
-  if (variant === 2) {
-    poly(ctx, [[14, 52], [5, 42], [26, 42], [34, 47], [50, 44], [45, 60]], p.crust);
-  } else {
-    poly(ctx, [[13, 54], [12, 30], [29, 43], [43, 32], [47, 57]], p.crust);
-    strokeLine(ctx, [[17, 40], [22, 44]], p.cream);
-  }
-  disc(ctx, 28, 59, 19, p.gold, 14);
-  strokeLine(ctx, [[16, 57], [20, 60], [24, 57]]);
-  strokeLine(ctx, [[32, 57], [36, 60], [40, 57]]);
-  disc(ctx, 28, 64, 2, p.rust);
-  strokeLine(ctx, [[59, 41], [63, 47]], p.cream);
-  strokeLine(ctx, [[69, 37], [74, 45]], p.cream);
-  strokeLine(ctx, [[80, 37], [85, 43]], p.cream);
-});
-
-const till = motif(117, 88, (ctx, p, variant) => {
-  rect(ctx, 18, 7, 81, 29, p.forest, 7);
-  rect(ctx, 27, 12, 63, 19, p.cream, 4);
-  label(ctx, '3.50', 58, 22, 15, INK, CLOCK_FONT);
-  poly(ctx, [[20, 35], [97, 35], [109, 63], [8, 63]], p.sage);
-  for (let row = 0; row < 2; row++) {
-    for (let col = 0; col < 5; col++) disc(ctx, 30 + 14 * col, 43 + row * 11, 4, col === 4 ? p.gold : p.cream, 2.5);
-  }
-  rect(ctx, 7, 62, 103, 24.5, p.forest, 4);
-  if (variant === 1) {
-    poly(ctx, [[16, 64], [101, 64], [107, 81], [10, 81]], p.endgrain);
-    strokeLine(ctx, [[28, 68], [28, 76], [88, 76], [88, 68]], p.honey);
-    disc(ctx, 53, 72, 4.6, p.gold, 2.5);
-    disc(ctx, 67, 72, 4.6, p.gold, 2.5);
-  } else {
-    rect(ctx, 15, 68, 87, 13, p.endgrain, 3);
-    strokeLine(ctx, [[51, 75], [65, 75]], p.cream);
-  }
-});
-
-const cloche = motif(100, 92, (ctx, p, variant) => {
-  disc(ctx, 50, 83, 45, p.cream, 7.5);
-  rect(ctx, 23, 48, 54, 34, p.crust, 5);
-  rect(ctx, 23, 47, 54, 13, p.rust, 5);
-  strokeLine(ctx, [[29, 69], [71, 69]], p.cream, 4);
-  disc(ctx, 50, 46, 6, p.wine, 4);
-  if (variant === 2) {
-    for (const x of [36, 50, 64]) {
-      rect(ctx, x - 2, 32, 4, 16, p.rust, 1);
-      disc(ctx, x, 27, 3, p.gold, 5);
+function fern(ctx, p, b, v) {
+  const w = Math.min(b.w, 62);
+  const soilY = b.y + b.h - 44;
+  const baseX = b.x + b.w / 2;
+  potPath(ctx, baseX - w / 2, soilY, w, 44, 10);
+  ctx.fillStyle = p.terra;
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = p.ink;
+  ctx.stroke();
+  inkRect(ctx, baseX - w / 2 - 4, soilY - 8, w + 8, 14, p.terraHi, { r: 4 });
+  const fronds = [
+    [-2.5, 0.95, 30], [-2.05, 0.9, 26], [-1.5, 1.0, 24], [-0.95, 0.85, 20],
+    [-0.35, 0.8, 18], [0.35, 0.9, 22], [0.85, 0.85, 22], [1.4, 0.8, 24],
+  ];
+  if (!v) fronds.push([2.2, 0.9, 34]);
+  const top = soilY - 6;
+  for (const [angle, scale, len] of fronds) {
+    const tip = len * scale * 1.6;
+    const tx = baseX + Math.cos(angle - Math.PI / 2) * tip;
+    const ty = top + Math.sin(angle - Math.PI / 2) * tip;
+    inkLine(ctx, baseX, top, tx, ty, { lw: 3, colour: p.leafLo });
+    for (let i = 1; i <= 4; i++) {
+      const t = i / 5;
+      const px = baseX + (tx - baseX) * t;
+      const py = top + (ty - top) * t;
+      const spread = 15 - i * 1.6;
+      leafPath(ctx, px, py, angle - Math.PI / 2 - 0.85, spread, 5.5);
+      ctx.fillStyle = i % 2 ? p.leaf : p.leafHi;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = p.ink;
+      ctx.stroke();
+      leafPath(ctx, px, py, angle - Math.PI / 2 + 0.85, spread, 5.5);
+      ctx.fillStyle = i % 2 ? p.leafHi : p.leaf;
+      ctx.fill();
+      ctx.stroke();
     }
   }
-  if (variant !== 1) {
-    dome(ctx, 7, 11, 86, 70, '#e5f1dc38');
-    disc(ctx, 50, 8, 6, p.sky, 5);
-    strokeLine(ctx, [[24, 55], [28, 41], [36, 31]], PRINT.white, 4);
-  }
-});
+}
 
-const slate = motif(118, 112, (ctx, p, variant) => {
-  rect(ctx, 5, 5, 108, 102, variant === 2 ? p.gold : p.endgrain, 5);
-  rect(ctx, 12, 12, 94, 88, p.forest, 3);
-  caps(ctx, 'Menu', 59, 30, 16, 2, PRINT.white);
-  strokeLine(ctx, [[23, 44], [95, 44]], p.sage);
-  for (let i = 0; i < (variant === 1 ? 2 : 3); i++) {
-    const y = 55 + i * 14;
-    strokeLine(ctx, [[24, y], [i === 1 ? 63 : 70, y]], PRINT.white);
-    strokeLine(ctx, [[86, y], [94, y]], PRINT.white);
-  }
-});
+function stool(ctx, p, b, v) {
+  backdrop(ctx, p, b);
+  const w = Math.min(b.w - 14, 108);
+  const h = Math.min(b.h, 108);
+  const x = b.x + (b.w - w) / 2 + (v ? 12 : 0);
+  const y = b.y + b.h - h;
+  inkLine(ctx, x + 16, y + 18, x + 22, y + h - 8, { lw: 7, colour: p.leafLo });
+  inkLine(ctx, x + w - 16, y + 18, x + w - 26, y + h - 8, { lw: 7, colour: p.leafLo });
+  inkRect(ctx, x - 4, y, w + 8, 18, p.terra, { r: 6 });
+  inkLine(ctx, x + 12, y + 32, x + w - 12, y + 32, { lw: 4, colour: p.terraHi });
+}
 
-const bag = motif(80, 96, (ctx, p, variant) => {
-  const y = variant === 1 ? 24 : 6;
-  poly(ctx, [[12, y + 9], [62, y + 4], [72, 85], [64, 94.5], [12, 94.5], [7, 84]], p.honey);
-  poly(ctx, [[56, y + 12], [62, y + 4], [72, 85], [64, 94.5], [56, 86]], p.crust);
-  poly(ctx, [[12, y + 5], [61, y], [64, y + 13], [14, y + 18]], p.cream);
-  strokeLine(ctx, [[15, 87], [36, 90], [54, 86]], p.crust);
-  if (variant !== 2) {
-    disc(ctx, 35, 59 + (y - 6) / 3, 15, p.rust);
-    leaf(ctx, 29, 64 + (y - 6) / 3, 12, -10, p.cream);
-  }
-});
-
-const tag = motif(74, 66, (ctx, p, variant) => {
-  const top = variant === 1 ? 14 : 27;
-  strokeLine(ctx, [[37, 2], [34, top + 6]]);
-  poly(ctx, [[13, top + 5], [33, top], [62, top + 3], [64, top + 29], [13, top + 30], [7, top + 17]], p.cream);
-  disc(ctx, 18, top + 16, 2.5, p.endgrain);
-  label(ctx, '5¢', 42, top + 16, 17, INK, UI_FONT);
-});
-
-const panrail = motif(155, 94, (ctx, p, variant) => {
-  rect(ctx, 4, 5, 147, 15, p.endgrain, 4);
-  for (let i = 0; i < 3; i++) {
-    const x = 33 + 45 * i;
-    disc(ctx, x, 14, 3, p.gold);
-    if (i === 1 && variant === 1) continue;
-    strokeLine(ctx, [[x, 20], [x, 47]], INK, 7);
-    strokeLine(ctx, [[x, 23], [x, 39]], p.honey);
-    disc(ctx, x, 64 + (i % 2) * 4, 19, variant === 2 && i === 2 ? p.gold : p.forest);
-    disc(ctx, x, 64 + (i % 2) * 4, 13, variant === 2 && i === 2 ? p.honey : p.sage);
-    strokeLine(ctx, [[x - 8, 65], [x - 6, 60], [x - 2, 58]], p.cream);
-  }
-});
-
-const bell = motif(66, 83, (ctx, p, variant) => {
-  const end = variant === 1 ? 49 : 32;
-  strokeLine(ctx, [[32, 5], [29, 16], [36, 23], [32, 37]]);
-  disc(ctx, 32, 5, 3, p.endgrain);
-  strokeLine(ctx, [[33, 55], [end, 72]], INK, 5);
-  disc(ctx, end, 72, 6.5, p.endgrain);
-  dome(ctx, 7, 33, 51, 28, variant === 2 ? p.cream : p.gold);
-  disc(ctx, 32.5, 61, 25.5, p.honey, 4.5);
-  strokeLine(ctx, [[19, 51], [24, 43]], p.cream);
-});
-
-const sign = motif(114, 60, (ctx, p, variant) => {
-  const y = variant === 1 ? 28 : 15;
-  strokeLine(ctx, [[23, y + 4], [57, 3], [91, y + 4]]);
-  rect(ctx, 5, y, 104, 28, p.forest, 4);
-  disc(ctx, 15, y + 14, 2.2, p.gold);
-  disc(ctx, 99, y + 14, 2.2, p.gold);
-  caps(ctx, 'Open', 57, y + 14, 20, 2.2, PRINT.white);
-});
-
-const peel = motif(77, 146, (ctx, p, variant) => {
-  if (variant === 1) {
-    ctx.translate(77, 0);
+function wateringCan(ctx, p, b, v) {
+  const w = Math.min(b.w, 96);
+  const h = Math.min(b.h, 74);
+  const { x, y } = at(b, w, h);
+  ctx.save();
+  if (v) {
+    ctx.translate(x + w, y);
     ctx.scale(-1, 1);
-  }
-  strokeLine(ctx, [[61, 10], [39, 100]], INK, 13);
-  strokeLine(ctx, [[61, 10], [39, 100]], p.honey, 7);
-  ctx.beginPath();
-  ctx.moveTo(37, 86);
-  ctx.quadraticCurveTo(65, 87, 59, 111);
-  ctx.lineTo(49, 140);
-  ctx.quadraticCurveTo(45, 144.5, 36, 144.5);
-  ctx.lineTo(18, 144.5);
-  ctx.quadraticCurveTo(5, 142, 8, 130);
-  ctx.lineTo(17, 103);
-  ctx.quadraticCurveTo(23, 87, 37, 86);
-  ctx.closePath();
-  inkPath(ctx, p.honey);
-  strokeLine(ctx, [[22, 133], [25, 120], [31, 110]], p.oak);
-  strokeLine(ctx, [[36, 135], [45, 110]], p.oak);
-});
-
-const mat = motif(151, 53, (ctx, p, variant) => {
-  for (let x = 13; x <= 139; x += 9) {
-    strokeLine(ctx, [[x, 7], [x + 2, 2]], p.endgrain);
-    strokeLine(ctx, [[x, 43], [x - 2, 51]], p.endgrain);
-  }
-  poly(ctx, [[18, 7], [140, 7], [146, 44], [5, 44]], p.endgrain);
-  poly(ctx, [[22, 13], [134, 13], [139, 38], [15, 38]], variant === 1 ? p.sage : p.honey);
-  if (variant === 1) {
-    for (const x of [32, 54, 76, 98, 120]) strokeLine(ctx, [[x + 2, 16], [x - 2, 35]], p.cream, 5);
   } else {
-    strokeLine(ctx, [[25, 20], [132, 20]], p.rust, 4);
-    strokeLine(ctx, [[22, 30], [135, 30]], p.rust, 4);
+    ctx.translate(x, y);
   }
-});
+  inkRect(ctx, 18, 18, w - 40, h - 20, p.glass, { r: 8 });
+  inkEllipse(ctx, 30, 18, w * 0.3, 6, p.glass, { lw: 3 });
+  ctx.beginPath();
+  ctx.moveTo(20, h - 34);
+  ctx.lineTo(-6, 6);
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = p.glass;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = p.ink;
+  ctx.stroke();
+  inkCircle(ctx, -6, 5, 9, p.sun);
+  ctx.beginPath();
+  ctx.arc(w - 24, 22, 20, Math.PI * 1.1, Math.PI * 1.95);
+  ctx.lineWidth = 9;
+  ctx.strokeStyle = p.glass;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = p.ink;
+  ctx.stroke();
+  ctx.lineCap = 'butt';
+  inkLine(ctx, 26, 40, w - 26, 40, { lw: 3, colour: p.light });
+  ctx.restore();
+}
 
-export const ART = {
-  casement, picture, clock, lamp, apron, jar, tin, bowls, loafboard, flour,
-  mixer, cup, herb, stool, cat, till, cloche, slate, bag, tag, panrail, bell, sign, peel, mat,
+function jar(ctx, p, b, v) {
+  const w = Math.min(b.w, 54);
+  const h = Math.min(b.h, 84);
+  const { x, y } = at(b, w, h);
+  const top = y + 16;
+  inkRect(ctx, x, top, w, h - 16, tint(p.wall, p.water, 0.55), { r: 8 });
+  inkRect(ctx, x + 4, top + 30, w - 8, 26, p.cream, { lw: 2, r: 3 });
+  inkLine(ctx, x + 10, top + 40, x + w - 10, top + 40, { lw: 2, colour: p.ink });
+  inkRect(ctx, x + 6, y + 4, w - 12, 14, p.glass, { r: 3 });
+  if (v) {
+    inkRect(ctx, x + 4, y - 8, w - 8, 14, p.terra, { r: 4 });
+    inkLine(ctx, x + 8, y - 2, x + w - 8, y - 2, { lw: 2, colour: p.terraHi });
+  }
+}
+
+// --- room 2: staging shelf -------------------------------------------------
+
+function seedTray(ctx, p, b, v) {
+  const w = Math.min(b.w, 132);
+  const h = Math.min(b.h, 58);
+  const { x, y } = at(b, w, h);
+  inkRect(ctx, x, y + 14, w, h - 14, p.terra, { r: 5 });
+  inkRect(ctx, x + 6, y + 2, w - 12, 18, p.cream, { lw: 2, r: 2 });
+  for (let i = 0; i < 4; i++) {
+    const cx = x + 16 + i * ((w - 32) / 3);
+    inkRect(ctx, cx - 9, y + 24, 18, 24, p.terraHi, { r: 3 });
+    inkLine(ctx, cx, y + 26, cx, y + 46, { lw: 2, colour: p.terra });
+  }
+  if (!v) {
+    for (let i = 0; i < 3; i++) {
+      inkLine(ctx, x + 12 + i * 14, y + 5, x + 22 + i * 14, y + 5, { lw: 6, colour: p.leaf });
+    }
+  } else {
+    inkLine(ctx, x + 12, y + 13, x + 76, y + 13, { lw: 2, colour: p.leafLo });
+  }
+}
+
+function lantern(ctx, p, b, v) {
+  const w = Math.min(b.w, 46);
+  const h = Math.min(b.h, 78);
+  const { x, y } = at(b, w, h);
+  inkLine(ctx, x + w / 2, b.y, x + w / 2, y + 6, { lw: 3 });
+  inkRect(ctx, x, y + 6, w, h - 6, p.sun, { r: 8 });
+  inkRect(ctx, x + 8, y + 16, w - 16, h - 26, v ? p.shadow : tint(p.sun, p.cream, 0.9), { lw: 2 });
+  if (!v) {
+    ctx.beginPath();
+    ctx.moveTo(x + w / 2, y + 22);
+    ctx.quadraticCurveTo(x + w - 14, y + 36, x + w / 2, y + h - 22);
+    ctx.quadraticCurveTo(x + 14, y + 36, x + w / 2, y + 22);
+    ctx.fillStyle = p.flame;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = p.ink;
+    ctx.stroke();
+  }
+  inkRect(ctx, x - 4, y + 2, w + 8, 8, p.ink, { lw: 0, r: 2 });
+  inkRect(ctx, x - 4, y + h - 6, w + 8, 8, p.ink, { lw: 0, r: 2 });
+}
+
+function lamp(ctx, p, b, v) {
+  const cx = b.x + b.w / 2;
+  const cy = b.y + b.h / 2;
+  const radius = Math.min(b.w, b.h) / 2 - 4;
+  if (v) glow(ctx, cx, cy, radius, p.sun, 0.25);
+  inkRect(ctx, cx - 5, cy, 10, b.h - (cy - b.y) - 10, p.glass, { r: 3 });
+  inkRect(ctx, cx - 26, b.y + b.h - 12, 52, 12, p.glass, { r: 4 });
+  inkRect(ctx, cx - 24, cy - 22, 44, 44, p.sun, { r: 10 });
+  inkRect(ctx, cx - 15, cy - 13, 26, 26, p.cream, { lw: 2, r: 6 });
+  inkCircle(ctx, cx - 2, cy - 1, 7, p.flame, { lw: 2 });
+  inkRect(ctx, cx - 30, cy - 30, 56, 10, p.ink, { lw: 0, r: 3 });
+}
+
+function bracket(ctx, p, b, v) {
+  const w = Math.min(b.w, 46);
+  const h = Math.min(b.h, 38);
+  const { x, y } = at(b, w, h);
+  const flip = v ? -1 : 1;
+  const cx = x + w / 2;
+  ctx.beginPath();
+  ctx.moveTo(cx - (w / 2) * flip, y);
+  ctx.lineTo(cx + (w / 2) * flip, y);
+  ctx.lineTo(cx + (w / 2) * flip, y + h);
+  ctx.closePath();
+  ctx.fillStyle = p.glass;
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = p.ink;
+  ctx.stroke();
+  inkCircle(ctx, cx - (w / 2 - 7) * flip, y + 8, 3.4, p.sun, { lw: 2 });
+}
+
+function snail(ctx, p, b, v) {
+  if (!v) return;
+  const cx = b.x + b.w / 2;
+  const cy = b.y + b.h - 12;
+  inkEllipse(ctx, cx, cy, 20, 7, p.leafLo, { r: 0 });
+  inkCircle(ctx, cx + 2, cy - 8, 11, p.sun);
+  ctx.beginPath();
+  ctx.arc(cx + 2, cy - 8, 6, 0.4, 4.6);
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = p.terra;
+  ctx.stroke();
+  inkLine(ctx, cx - 14, cy - 4, cx - 20, cy - 14, { lw: 2, colour: p.ink });
+  inkCircle(ctx, cx - 20, cy - 15, 2.6, p.ink, { lw: 0 });
+}
+
+function climber(ctx, p, b, v) {
+  backdrop(ctx, p, b);
+  const w = 52;
+  const h = 50;
+  const cx = b.x + b.w / 2;
+  const bottom = v ? b.y + b.h - 50 : b.y + b.h - 8;
+  potPath(ctx, cx - w / 2, bottom - h + 6, w, h - 6, 10);
+  ctx.fillStyle = p.terra;
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = p.ink;
+  ctx.stroke();
+  inkRect(ctx, cx - w / 2 - 4, bottom - h, w + 8, 13, p.terraHi, { r: 4 });
+  for (let i = 0; i < 3; i++) {
+    leafPath(ctx, cx - 8 + i * 8, bottom - h - 4, -Math.PI / 2 + (i - 1) * 0.7, 22, 6);
+    ctx.fillStyle = i % 2 ? p.leaf : p.leafHi;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = p.ink;
+    ctx.stroke();
+  }
+}
+
+function hang(ctx, p, b, v) {
+  backdrop(ctx, p, b);
+  const cx = b.x + b.w / 2;
+  const drop = v ? b.h * 0.42 : b.h * 0.72;
+  inkLine(ctx, cx, b.y, cx, b.y + drop, { lw: 3 });
+  for (let i = 0; i < 3; i++) {
+    inkLine(ctx, cx, b.y + drop - 26 + i * 4, cx - 12 + i * 12, b.y + drop, { lw: 2, colour: p.leafLo });
+  }
+  inkRect(ctx, cx - 12, b.y + drop - 4, 24, 30, p.terra, { r: 4 });
+  inkCircle(ctx, cx, b.y + drop + 10, 5, p.sun, { lw: 2 });
+}
+
+function trowel(ctx, p, b, v) {
+  const cx = b.x + b.w / 2;
+  const base = b.y + b.h - 10;
+  inkRect(ctx, cx - 17, base - 4, 34, 6, p.ink, { lw: 0, r: 3 });
+  if (!v) {
+    inkLine(ctx, cx + 6, base - 6, cx + 22, b.y + 8, { lw: 8, colour: p.terra });
+    ctx.beginPath();
+    ctx.moveTo(cx - 14, base - 4);
+    ctx.quadraticCurveTo(cx + 6, base - 20, cx + 12, base - 6);
+    ctx.closePath();
+    ctx.fillStyle = p.water;
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = p.ink;
+    ctx.stroke();
+    inkLine(ctx, cx + 12, base - 12, cx + 20, b.y + 10, { lw: 2, colour: p.ink });
+  } else {
+    inkLine(ctx, cx - 2, base - 6, cx - 2, b.y + 10, { lw: 7, colour: p.terra });
+    for (let i = 0; i < 3; i++) {
+      inkLine(ctx, cx - 2, b.y + 12, cx - 14 + i * 12, b.y + 2, { lw: 6, colour: p.water });
+      inkLine(ctx, cx - 2, b.y + 12, cx - 14 + i * 12, b.y + 2, { lw: 2, colour: p.ink });
+    }
+    inkRect(ctx, cx - 12, base - 8, 20, 8, p.terra, { lw: 2, r: 3 });
+  }
+}
+
+// --- room 3: pond corner ---------------------------------------------------
+
+function pad(ctx, p, b, v) {
+  if (!v) return;
+  const cx = b.x + b.w / 2;
+  const cy = b.y + b.h / 2;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, b.w / 2 - 3, b.h / 2 - 3, -0.15, 0.5, Math.PI * 2.1);
+  ctx.closePath();
+  ctx.fillStyle = p.leaf;
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = p.ink;
+  ctx.stroke();
+  inkLine(ctx, cx - b.w / 2 + 8, cy + 4, cx + b.w / 2 - 6, cy - 4, { lw: 3, colour: p.leafHi });
+}
+
+function frog(ctx, p, b, v) {
+  const cx = b.x + b.w / 2;
+  const cy = b.y + b.h - 18;
+  inkEllipse(ctx, cx, cy, 30, 15, p.leaf, { lw: 3 });
+  inkCircle(ctx, cx - 18, cy - 14, 11, p.leafHi);
+  inkCircle(ctx, cx + 14, cy - 16, 11, p.leafHi);
+  inkCircle(ctx, cx - 18, cy - 14, 5.5, p.ink, { lw: 0 });
+  inkCircle(ctx, cx + 14, cy - 16, 5.5, p.ink, { lw: 0 });
+  if (!v) {
+    inkEllipse(ctx, cx - 20, cy - 17, 9, 7, p.cream, { lw: 0 });
+    inkEllipse(ctx, cx + 12, cy - 19, 9, 7, p.cream, { lw: 0 });
+  }
+  for (const side of [-1, 1]) {
+    inkLine(ctx, cx + side * 24, cy + 12, cx + side * 34, cy + 18, { lw: 6, colour: p.leafLo });
+  }
+}
+
+function ripple(ctx, p, b, v) {
+  const cx = b.x + b.w / 2;
+  const cy = b.y + b.h - 12;
+  const rings = v ? 5 : 3;
+  for (let i = 0; i < rings; i++) {
+    const rx = 26 + i * 16;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, rx * 0.34, 0, Math.PI * 1.06, Math.PI * 1.94);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = p.cream;
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, 14, 5, 0, 0, Math.PI * 2);
+  ctx.fillStyle = tint(p.water, p.cream, 0.7);
+  ctx.fill();
+}
+
+function plank(ctx, p, b, v) {
+  const x = b.x;
+  const y = b.y;
+  inkRect(ctx, x, y, b.w, b.h, p.terraHi, { r: 4 });
+  const bandX = v ? x + b.w - 20 : x + 6;
+  inkRect(ctx, bandX, y + 4, 14, b.h - 8, p.terra, { lw: 2, r: 2 });
+  inkLine(ctx, x + 8, y + 10, x + b.w - 10, y + 10, { lw: 2, colour: p.terra });
+  inkLine(ctx, x + 8, y + b.h - 10, x + b.w - 10, y + b.h - 10, { lw: 2, colour: p.terra });
+}
+
+function pebble(ctx, p, b, v) {
+  backdrop(ctx, p, b);
+  const x = b.x + (v ? 26 : 2);
+  inkEllipse(ctx, x + 16, b.y + b.h / 2, 16, 11, p.shadow);
+  inkEllipse(ctx, x + 13, b.y + b.h / 2 - 3, 7, 4, p.cream, { lw: 0 });
+}
+
+function dragonfly(ctx, p, b, v) {
+  const cx = b.x + b.w / 2;
+  const cy = b.y + b.h / 2;
+  const wing = tint(p.wall, v ? p.sun : p.water, 0.6);
+  for (const [dx, dy] of [[-16, -10], [-16, 6], [6, -12], [6, 4]]) {
+    ctx.beginPath();
+    ctx.ellipse(cx + dx, cy + dy, 20, 7, dx < 0 ? -0.25 : 0.25, 0, Math.PI * 2);
+    ctx.fillStyle = wing;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = p.ink;
+    ctx.stroke();
+  }
+  inkLine(ctx, cx - 18, cy, cx + 22, cy - 2, { lw: 5, colour: p.ink });
+  inkCircle(ctx, cx + 24, cy - 2, 6, p.leafHi, { lw: 2 });
+}
+
+function bench(ctx, p, b, v) {
+  const x = b.x;
+  const w = b.w;
+  const seatY = b.y + b.h - 70;
+  inkRect(ctx, x, seatY, w, 14, p.terra, { r: 4 });
+  for (const lx of [x + 8, x + w - 22]) {
+    inkRect(ctx, lx, seatY + 14, 14, 52, p.terraHi, { r: 3 });
+    if (!v) inkEllipse(ctx, lx + 7, seatY + 70, 15, 8, p.shadow, { lw: 0 });
+  }
+  inkRect(ctx, x + 10, seatY - 34, w - 20, 10, p.terra, { r: 4 });
+  inkRect(ctx, x + 8, seatY - 34, 10, 34, p.terra, { r: 3 });
+  inkRect(ctx, x + w - 18, seatY - 34, 10, 34, p.terra, { r: 3 });
+}
+
+function sign(ctx, p, b, v) {
+  const x = b.x + 6;
+  const w = b.w - 12;
+  inkRect(ctx, x + w / 2 - 5, b.y + 44, 10, b.h - 44, p.leafLo, { r: 2 });
+  inkRect(ctx, x, b.y + 8, w, 42, p.cream, { r: 6 });
+  const cx = x + w / 2;
+  const dir = v ? -1 : 1;
+  inkLine(ctx, cx - 26 * dir, b.y + 29, cx + 14 * dir, b.y + 29, { lw: 7, colour: p.ink });
+  ctx.beginPath();
+  ctx.moveTo(cx + 30 * dir, b.y + 29);
+  ctx.lineTo(cx + 11 * dir, b.y + 17);
+  ctx.lineTo(cx + 11 * dir, b.y + 41);
+  ctx.closePath();
+  ctx.fillStyle = p.ink;
+  ctx.fill();
+}
+
+// Decorative props, identical on both plates.
+function pane(ctx, p, b) {
+  wash(ctx, b.x, b.y, b.w, b.h, p.sky, p.light);
+  const cols = 4;
+  const rows = 2;
+  for (let i = 1; i < cols; i++) {
+    inkLine(ctx, b.x + (b.w / cols) * i, b.y, b.x + (b.w / cols) * i, b.y + b.h, { lw: 6, colour: p.glass });
+  }
+  for (let i = 1; i < rows; i++) {
+    inkLine(ctx, b.x, b.y + (b.h / rows) * i, b.x + b.w, b.y + (b.h / rows) * i, { lw: 6, colour: p.glass });
+  }
+  inkRect(ctx, b.x, b.y, b.w, b.h, null, { lw: 3, r: 0 });
+}
+
+function shelf(ctx, p, b) {
+  shelfBoard(ctx, p, b.x, b.y, b.w, b.h);
+}
+
+function ledge(ctx, p, b) {
+  shelfBoard(ctx, p, b.x, b.y, b.w, b.h);
+}
+
+function crate(ctx, p, b) {
+  inkRect(ctx, b.x, b.y, b.w, b.h, p.terra, { r: 4 });
+  for (let i = 1; i < 3; i++) {
+    inkLine(ctx, b.x + 4, b.y + (b.h / 3) * i, b.x + b.w - 4, b.y + (b.h / 3) * i, { lw: 2, colour: p.terraHi });
+  }
+}
+
+function potStack(ctx, p, b) {
+  for (let i = 0; i < 3; i++) {
+    inkRect(ctx, b.x + i * 2, b.y + b.h - 16 - i * 15, b.w - i * 4, 15, i % 2 ? p.terra : p.terraHi, { lw: 3, r: 4 });
+  }
+}
+
+function leafSpray(ctx, p, b) {
+  inkLine(ctx, b.x + 4, b.y + b.h, b.x + b.w - 8, b.y + 4, { lw: 3, colour: p.leafLo });
+  for (let i = 0; i < 5; i++) {
+    const t = i / 5;
+    leafPath(ctx, b.x + 4 + (b.w - 12) * t, b.y + b.h - (b.h - 4) * t, -0.7, 22, 7);
+    ctx.fillStyle = i % 2 ? p.leaf : p.leafHi;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = p.ink;
+    ctx.stroke();
+  }
+}
+
+function stones(ctx, p, b) {
+  for (let i = 0; i < 4; i++) {
+    inkEllipse(ctx, b.x + 12 + i * (b.w / 4.5), b.y + b.h - 8, 11, 7, i % 2 ? p.shadow : p.terraHi);
+  }
+}
+
+function reed(ctx, p, b) {
+  for (let i = 0; i < 4; i++) {
+    const x = b.x + 10 + i * 9;
+    inkLine(ctx, x, b.y + b.h, x + 2, b.y + 8 + i * 6, { lw: 3, colour: p.leafLo });
+    inkEllipse(ctx, x + 2, b.y + 8 + i * 6, 4, 9, p.terra, { lw: 2 });
+  }
+}
+
+export const PROPS = {
+  pot, fern, stool, wateringCan, jar, seedTray, lantern, lamp, bracket, snail, climber, hang,
+  trowel, pad, frog, ripple, plank, pebble, dragonfly, bench, sign, pane, shelf, ledge, crate,
+  potStack, leafSpray, stones, reed,
 };
-for (const [name, painter] of Object.entries(ART)) painter.type = name;
 
-function place(art, x, y, variants) {
-  return { id: `${art.type}@${x},${y}`, type: art.type, art, box: { x, y, w: art.width, h: art.height }, variants };
-}
-
-export function hang(art, x, y, ...variants) {
-  return place(typeof art === 'string' ? ART[art] : art, x, y, variants);
-}
-
-export function rest(art, x, baseline, ...variants) {
-  const painter = typeof art === 'string' ? ART[art] : art;
-  return place(painter, x, baseline - painter.height, variants);
+export function drawProp(ctx, palette, prop, variant) {
+  const draw = PROPS[prop.kind];
+  if (!draw) throw new Error(`unknown prop ${prop.kind}`);
+  draw(ctx, palette, prop.box, variant);
 }

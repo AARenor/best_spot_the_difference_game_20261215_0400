@@ -1,93 +1,109 @@
-import { BOARD_HEIGHT, BOARD_WIDTH } from './config.js';
+// Wires the board: canvas sizing, run creation, shot staging, the frame loop, and the ready flag.
+
+import { BOARD } from './config.js';
 import { attachInput } from './input.js';
 import { paintFrame } from './render.js';
 import { createRun } from './rules.js';
 import { stageShot } from './shots.js';
 import { createSound } from './sound.js';
 
-const BEST_KEY = 'bakers-dozen-best';
+const params = new URLSearchParams(location.search);
+const seed = params.get('seed') ?? '1';
 const board = document.getElementById('board');
 const status = document.getElementById('status');
-const params = new URLSearchParams(location.search);
-const run = createRun(params.get('seed') ?? Date.now());
-board.width = BOARD_WIDTH;
-board.height = BOARD_HEIGHT;
+board.width = BOARD.width;
+board.height = BOARD.height;
 const ctx = board.getContext('2d', { alpha: false });
+
+const run = createRun(seed);
+run.coach = null;
+run.aim = null;
 window.__run = run;
-
-function loadBest() {
-  try {
-    const value = Number(localStorage.getItem(BEST_KEY));
-    return Number.isSafeInteger(value) && value > 0 ? value : 0;
-  } catch {
-    return 0;
-  }
-}
-
-const view = { best: loadBest(), muted: false, lens: null };
-let reportedScene, reportedScore, reportedHints, reportedMisses, reportedMute;
-
-function report() {
-  const scene = run.scene();
-  if (scene === reportedScene && run.score === reportedScore && run.hints === reportedHints &&
-      run.misses === reportedMisses && view.muted === reportedMute) return false;
-  reportedScene = scene;
-  reportedScore = run.score;
-  reportedHints = run.hints;
-  reportedMisses = run.misses;
-  reportedMute = view.muted;
-  const audio = view.muted ? ' Sound muted.' : '';
-  if (scene === 'title') {
-    status.textContent = `Baker's Dozen. Press Enter to open. Best score ${view.best}.${audio}`;
-  } else if (scene === 'play') {
-    status.textContent = `${run.room().name}. ${run.remaining()} shifts still hidden. ${run.hints} hints left. ` +
-      `Score ${run.score}. Misses ${run.misses}.${audio}`;
-  } else {
-    if (run.score > view.best) {
-      view.best = run.score;
-      try { localStorage.setItem(BEST_KEY, String(view.best)); } catch { /* The in-memory best still works. */ }
-    }
-    status.textContent = `${scene === 'won' ? 'All three rooms clear.' : 'Out of time.'} ` +
-      `${run.totalFound()} of ${run.totalShifts()} shifts found. ${run.misses} misses. Score ${run.score}. ` +
-      `Best ${view.best}. Press R to bake again.${audio}`;
-  }
-  return true;
-}
+window.__hud = () => ({
+  scene: run.status,
+  room: run.index + 1,
+  hidden: run.hidden(),
+  found: run.found().length,
+  clock: run.clock,
+  score: run.score,
+  marks: run.room().found.length,
+});
 
 if (stageShot(run, params.get('shot'))) {
-  paintFrame(ctx, run, view);
-  report();
-  window.__shotReady = true;
+  paintFrame(ctx, run);
+  window.__frameReady = true;
 } else {
   const sound = createSound();
-  const cursor = attachInput(board, run, {
-    gesture: sound.unlock,
-    menu: sound.menu,
-    tap(outcome) {
-      if (outcome === 'miss') sound.miss();
-      else if (outcome === 'win') sound.win();
-      else sound.find(run.streak);
+  let muted = false;
+  const say = () => {
+    const scene = run.scene();
+    const message = scene === 'won'
+      ? `All three rooms cleared. Score ${run.score}. Press R to play again.`
+      : scene === 'lost'
+        ? `Out of time. ${run.foundAll()} of 35 changes found. Score ${run.score}. Press R to try again.`
+        : `Room ${run.index + 1}, ${run.room().meta.title}. ${run.hidden()} changes still hidden in this room. ` +
+          `Score ${run.score}. Misses ${run.misses}.`;
+    status.textContent = muted ? `${message} Sound muted.` : message;
+  };
+
+  const aim = attachInput(board, run, {
+    gesture: () => sound.unlock(),
+    mute: () => {
+      muted = !muted;
+      sound.setMuted(muted);
+      sound.blip();
+      say();
+      dirty = true;
     },
-    mute() {
-      view.muted = !view.muted;
-      sound.setMuted(view.muted);
-      sound.menu();
+    restart: () => {
+      run.restart();
+      run.coach = `FIND ${run.hidden()} CHANGES`;
+      run.aim = null;
+      sound.blip();
+      say();
+      dirty = true;
+    },
+    outcome: (what) => {
+      if (what === 'find') run.coach = null;
+      if (what === 'miss') sound.miss();
+      else if (what === 'win') sound.win();
+      else if (what === 'clear') {
+        sound.clear();
+        run.coach = `${run.hidden()} MORE IN THIS ROOM`;
+      } else if (what === 'find') sound.find();
+      else if (what === 'hint') sound.blip();
+      say();
+      dirty = true;
     },
   });
+
+  run.coach = `FIND ${run.hidden()} CHANGES`;
   board.focus({ preventScroll: true });
-  report();
-  paintFrame(ctx, run, view);
-  window.__lensState = () => (cursor.lens ? { ...cursor.lens } : null);
-  let previous = performance.now();
+  let dirty = true;
+  let last = performance.now();
+  let stamp = '';
+
+  function snapshot() {
+    const mark = run.room().found.length;
+    return `${run.status}|${run.index}|${run.clock < 0.5 ? 0 : Math.ceil(run.clock)}|${mark}|` +
+      `${run.misses}|${run.hintRing ? 1 : 0}|${muted ? 1 : 0}|${run.aim ? `${run.aim.panel}:${run.aim.x | 0}:${run.aim.y | 0}` : ''}`;
+  }
+
   function frame(now) {
-    run.tick((now - previous) / 1000);
-    previous = now;
-    const changed = report();
-    if (run.scene() === 'play' || changed) {
-      view.lens = cursor.lens;
-      paintFrame(ctx, run, view);
+    const dt = Math.min(0.25, (now - last) / 1000);
+    last = now;
+    run.tick(dt);
+    const next = snapshot();
+    if (dirty || next !== stamp) {
+      stamp = next;
+      paintFrame(ctx, run);
+      dirty = false;
     }
     requestAnimationFrame(frame);
   }
+  paintFrame(ctx, run);
+  window.__frameReady = true;
   requestAnimationFrame(frame);
+  window.__aim = aim;
+  window.__sound = sound;
 }
