@@ -109,7 +109,7 @@ export function backdrop(c,warmX,warmY) {
       oval(c,i+18,y+15,1,1,'#dce4ac29');
     }
   }
-  glow(c,warmX,warmY,396,'#f8ae52aa');
+  glow(c,warmX,warmY,300,'#f8ae5255');
   flecks(c,46,8500);
 }
 export function noticeBoard(c,x,y,w,h) {

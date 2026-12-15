@@ -1,0 +1,1 @@
+python3: can't open file '/var/tmp/makefun_studio/entries/hunter_best_spot_the_difference_game_20261215_0400/look.py': [Errno 2] No such file or directory

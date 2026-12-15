@@ -1,7 +1,7 @@
 export const BOARD = { width: 1280, height: 820 };
 export const PANEL = { width: 610, height: 610, top: 128, left: 18, gap: 24 };
 export const LABEL = { top: 100 };
-export const MARK = { radius: 23, ring: 2.6, badge: 9.5 };
+export const MARK = { radius: 19, ring: 2.2, badge: 8 };
 export const HIT_RADIUS = 40;
 export const RULES = {
   clock: 120, sceneBonus: 12, wrongCost: 3, hintCost: 10, hintsPerScene: 3,

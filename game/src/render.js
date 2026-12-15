@@ -67,17 +67,17 @@ function header(c,run) {
   oval(c,797,56,15,15,null,timeColor,2.5);
   line(c,'M797 46v10l7 5M793 37h8',timeColor,2.6);
   type(c,`${two(Math.floor(t/60))}:${two(t%60)}`,889,60,`bold 46px ${FONT_NUM}`,timeColor);
-  box(c,982,10,286,80,'#75402b',10);
-  box(c,982,8,286,78,vgrad(c,8,78,'#ffdb85','#efab4f'),10,'#ffde9e',1.5);
-  box(c,987,13,276,68,null,7,'#a75b32',1.2);
-  caps(c,'SHIFTS LEFT',1075,40,19,P.navy,1.35);
+  box(c,996,10,272,80,'#75402b',10);
+  box(c,996,8,272,78,vgrad(c,8,78,'#ffdb85','#efab4f'),10,'#ffde9e',1.5);
+  box(c,1001,13,262,68,null,7,'#a75b32',1.2);
+  caps(c,'SHIFTS LEFT',1072,38,18,P.navy,1.35);
   const n=scene.differences.length;
   for(let i=0;i<n;i++) {
-    const x=1074+(i-(n-1)/2)*14;
-    oval(c,x,63,4.2,4.2,i<run.found.length?P.wax:'#ffde91',P.walnut,1.4);
+    const x=1071+(i-(n-1)/2)*14;
+    oval(c,x,62,4.2,4.2,i<run.found.length?P.wax:'#ffde91',P.walnut,1.4);
   }
-  line(c,'M1158 21V73','#ad6634',1.5);
-  type(c,run.remaining(),1210,49,`bold 76px ${FONT}`,P.navy);
+  line(c,'M1150 21V73','#ad6634',1.5);
+  type(c,run.remaining(),1206,50,`bold 76px ${FONT}`,P.navy);
 }
 function mount(c,panel) {
   const {x,y}=panelOrigin(panel), cx=x+PANEL.width/2;
@@ -96,15 +96,14 @@ function mount(c,panel) {
 }
 function seal(c,d,i) {
   const r=MARK.radius;
-  // Inset the ring for the broom at the very edge of the print.
   const x=Math.min(PANEL.width-r+1,d.x);
-  oval(c,x,d.y,r,r,null,'#142335bb',MARK.ring+3.4);
+  oval(c,x,d.y,r,r,null,'#142335bb',MARK.ring+3);
   oval(c,x,d.y,r,r,null,'#fff8df',MARK.ring);
-  const bx=x+(x>570?-17:17), by=d.y-17, size=MARK.badge+3;
+  const bx=x+(x>556?-r*0.78:r*0.78), by=d.y-r*0.78, size=MARK.badge;
   oval(c,bx+1,by+2,size+1,size+1,P.shadow);
-  oval(c,bx,by,size,size,P.wax,P.ivory,1.8);
-  oval(c,bx,by,size-2.6,size-2.6,null,P.wine,1.4);
-  type(c,i+1,bx,by+.6,`bold 14px ${FONT_UI}`,P.ivory);
+  oval(c,bx,by,size,size,P.wax,P.ivory,1.6);
+  oval(c,bx,by,size-2.2,size-2.2,null,P.wine,1.2);
+  type(c,i+1,bx,by+.6,`bold 12px ${FONT_UI}`,P.ivory);
 }
 function effects(c,run,panel) {
   if(run.highlight) {
@@ -146,28 +145,31 @@ function panelView(c,run,view,panel) {
   if(panel && view.lens) lens(c,image,view.lens);
   c.restore();
 }
-function key(c,label,x,width) {
-  box(c,x,770,width,27,'#264454',5,'#71919a',1.3);
-  caps(c,label,x+width/2,784,14,P.ivory,.2);
-}
 function footer(c,run) {
   const stat=(x,label,value,color)=>{
-    caps(c,label,x,768,13,P.mint,1.8);
-    type(c,value,x,796,`bold 30px ${FONT_NUM}`,color);
+    caps(c,label,x,766,14,P.mint,1.8);
+    type(c,value,x,797,`bold 32px ${FONT_NUM}`,color);
   };
   stat(84,'SCORE',run.score,P.ivory);
   stat(245,'COMBO','×'+run.combo,run.combo>=2?P.gold:P.ivory);
   stat(1178,'SCENES CLEARED',`${run.cleared}/${run.scenes.length}`,P.ivory);
   for(const x of [164,1067]) line(c,`M${x} 762v44`,'#45616b',1.4);
   if(run.combo>0) box(c,192,811,106*run.comboTime/RULES.comboSeconds,2,P.gold,1);
-  box(c,338,756,162,55,run.hints?'#1e484d':P.slate,9,run.hints?'#96baa2':'#48606a',1.4);
-  key(c,'H',350,28); caps(c,'HINT',411,773,15,P.ivory,1.2);
-  type(c,`−${RULES.hintCost} pts`,411,795,`14px ${FONT_UI}`,P.paper);
-  for(let i=0;i<RULES.hintsPerScene;i++) oval(c,449+i*16,784,5.3,5.3,i<run.hints?P.gold:P.navy,'#b3905e',1.2);
-  const text=(str,x)=>type(c,str,x,784,`600 15px ${FONT_UI}`,P.ivory,'left');
-  text('Click either picture',521);
-  key(c,'↔ ↕',681,44); key(c,'Enter',732,55); text('Mark',795);
-  key(c,'R',854,26); text('Restart',888); key(c,'Esc',963,39); text('Exit',1010);
+  box(c,338,754,168,58,run.hints?'#1e484d':P.slate,9,run.hints?'#96baa2':'#48606a',1.4);
+  box(c,350,770,28,27,'#264454',5,'#71919a',1.3);
+  caps(c,'H',364,784,14,P.ivory,.2);
+  caps(c,'HINT',415,772,16,P.ivory,1.2);
+  type(c,`−${RULES.hintCost} pts`,415,796,`15px ${FONT_UI}`,P.paper);
+  for(let i=0;i<RULES.hintsPerScene;i++) oval(c,452+i*16,785,5.3,5.3,i<run.hints?P.gold:P.navy,'#b3905e',1.2);
+  // the controls, centred in the gap between the hint panel and the cleared counter, fitted to it
+  const fitted=(str,y,size,maxWidth)=>{
+    c.font=`600 ${size}px ${FONT_UI}`;
+    const width=c.measureText(str).width;
+    const shown=width>maxWidth?Math.floor(size*maxWidth/width):size;
+    type(c,str,786,y,`600 ${shown}px ${FONT_UI}`,P.ivory);
+  };
+  fitted('Click a shift on either picture',772,17,548);
+  fitted('Arrows + Enter mark  ·  R restart  ·  Esc exit',800,15,548);
 }
 export function drawBoard(c,run,view) {
   box(c,0,0,BOARD.width,BOARD.height,vgrad(c,0,820,'#0e2032','#173e49','#0d2032'));
