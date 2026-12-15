@@ -1,6 +1,3 @@
-// The sounds: a rising pair for a find, a falling pair for a miss, a small arpeggio for a hint, a
-// three-note lift when a plate is cleared and a longer figure for the win. Synthesised with WebAudio,
-// so the game ships no sound file and loads nothing.
 let context;
 let muted = false;
 
@@ -65,10 +62,10 @@ function play(notes, type = 'sine') {
   }
 }
 
-const LADDER = [392, 440, 494, 523, 587, 659, 698, 784, 880, 988, 1047, 1175];
+const SCALE = [392, 440, 494, 523, 587, 659, 698, 784, 880];
 
 export function playFind(number) {
-  const root = LADDER[Math.max(0, Math.min(LADDER.length - 1, number - 1))];
+  const root = SCALE[Math.max(0, Math.min(SCALE.length - 1, number - 1))];
   play([[root, 0, 0.16, 0.45], [root * 1.5, 0.055, 0.24, 0.3]], 'triangle');
 }
 
@@ -80,7 +77,7 @@ export function playHint() {
   play([[660, 0, 0.14, 0.28], [880, 0.075, 0.14, 0.25], [1047, 0.15, 0.24, 0.22]]);
 }
 
-export function playPlateEnd() {
+export function playFieldEnd() {
   play([[392, 0, 0.2, 0.35], [523, 0.09, 0.22, 0.32], [659, 0.18, 0.31, 0.29]], 'triangle');
 }
 

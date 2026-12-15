@@ -1,21 +1,18 @@
-// The frame's palette and its type: a warm cream page on a deep blue desk, with coral for what is
-// still hidden, gold for the clock and the hint, green for what is cleared. Every colour is flat, so
-// the frame reads as one poster at the judge's scale.
 export const TYPE = {
   display: '"Trebuchet MS", "DejaVu Sans", sans-serif',
   mono: '"DejaVu Sans Mono", monospace',
 };
 
 export const UI = {
-  board: '#111722',
-  panel: '#fff6e4',
-  ink: '#1e2433',
-  soft: 'rgba(30,36,51,0.14)',
-  dim: 'rgba(30,36,51,0.4)',
-  coral: '#f0543a',
-  gold: '#ffc63c',
-  green: '#2fae7a',
-  rose: '#ff8f7a',
+  board: '#0d1119',
+  panel: '#fdf6e6',
+  ink: '#151b28',
+  soft: 'rgba(21,27,40,0.12)',
+  dim: 'rgba(21,27,40,0.45)',
+  coral: '#ff5a3c',
+  gold: '#ffc93c',
+  green: '#2fb07a',
+  sky: '#1d6fb8',
 };
 
 function advance(ctx, text, spacing, place) {

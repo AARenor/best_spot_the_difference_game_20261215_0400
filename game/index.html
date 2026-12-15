@@ -3,43 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>The Clockmaker’s Attic — spot the difference at three hours</title>
+  <title>Balloon Rally — three fields printed twice</title>
   <style>
-    html, body {
-      margin: 0;
-      height: 100%;
-      background: #0b0f18;
-    }
-
     body {
+      margin: 0;
+      min-height: 100vh;
       display: grid;
       place-items: center;
-      font-family: "Trebuchet MS", "DejaVu Sans", sans-serif;
-      color: #fff6e4;
+      background: #0d1119;
     }
 
     #board {
       display: block;
       width: min(100vw, 160vh, 1152px);
       height: auto;
-      background: #111722;
-      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
-      touch-action: manipulation;
-    }
-
-    #status {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
     }
   </style>
-  <link rel="license" href="https://opensource.org/licenses/MIT">
 </head>
 <body>
-  <canvas id="board" width="1152" height="720" aria-label="The Clockmaker’s Attic, a spot the difference game: one attic printed twice side by side, played across three hours"></canvas>
+  <canvas id="board" width="1152" height="720" aria-label="Balloon Rally, a spot-the-difference game"></canvas>
   <p id="status" hidden></p>
   <script type="module" src="./src/main.js"></script>
 </body>

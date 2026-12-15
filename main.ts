@@ -13,7 +13,6 @@ try {
     cpSync(join(source, directory), join(output, directory), { recursive: true });
   }
 
-  // The caps are the gate's own, so a run that writes a dossier the gate would refuse fails here first.
   const dossier = buildDossier(output, {
     text_max_bytes: 163840,
     screenshots: { max: 4, max_bytes: 262144 },

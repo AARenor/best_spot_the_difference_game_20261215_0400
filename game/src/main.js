@@ -1,7 +1,4 @@
-// The game: it builds the three plates once, measures every change off the two prints' own pixels,
-// then runs the rules the session holds and draws the frame the hud and the marks describe. It is the
-// only file that touches the DOM, the clock or the browser's input.
-import { BOARD, PANELS, PANEL, printAt } from './layout.js';
+import { BOARD, PANELS, PANEL, printAt, CHIPS, STATUS } from './layout.js';
 import { paintPlan } from './plan.js';
 import { measureChanges, changeAt } from './compare.js';
 import { seedJitter } from './rng.js';
@@ -10,21 +7,18 @@ import { drawHud, hitHint } from './hud.js';
 import { drawRing, drawPop, drawHint, drawMiss, drawCursor, drawCaption, drawProbe } from './marks.js';
 import * as session from './session.js';
 import * as sound from './audio.js';
-import * as morning from './scenes/morning.js';
+import * as dawn from './scenes/dawn.js';
 import * as noon from './scenes/noon.js';
 import * as night from './scenes/night.js';
-import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE, screenOf } from './render.js';
-import { stageShot } from './shots.js';
 
 const canvas = document.querySelector('#board');
 const ctx = canvas.getContext('2d');
 const status = document.querySelector('#status');
 const params = new URLSearchParams(location.search);
-const requested = params.get('shot');
-const shot = ['start', 'play', 'end'].includes(requested) ? requested : null;
-
-const FRAME_SECONDS = 2.6;
-const PLATE_CLEAR_HOLD = 1.4;
+const requestedShot = params.get('shot');
+const shot = ['start', 'play', 'end'].includes(requestedShot) ? requestedShot : null;
+const SHOT_TIME = 2.5;
+const FIELD_CLEAR_TIME = 1.6;
 const POP_TIME = 0.55;
 const MISS_TIME = 0.42;
 
@@ -35,29 +29,23 @@ function integerParam(name, fallback) {
 }
 
 const seed = integerParam('seed', 1);
-
-// The three plates, each painted once, diffed once: `changes` carries a measured ring for every change.
-// The change count the frame shows is the measured one, never a number typed beside the scene.
-const plates = [morning, noon, night].map(({ title, hour, build }) => {
+const fields = [dawn, noon, night].map(({ title, kicker, build }) => {
   const { plan, changes } = build();
-  const measured = measureChanges({ plan: seedJitter(plan, seed), changes }, title);
-  const count = measured.changes.length;
-  return { title, hour, note: `${count} CHANGES`, ...measured };
+  return { title, kicker, ...measureChanges({ plan: seedJitter(plan, seed), changes }, title) };
 });
 
-const patchedPlans = new WeakMap();
-const printImages = new WeakMap();
+const patched = new WeakMap();
+const prints = new WeakMap();
 const drawErrors = new WeakSet();
-
-let run = session.newSession(plates);
+let run = session.newSession(fields);
 let clockAt = 0;
 
-function patchedPlan(plate = session.plateOf(run)) {
-  let plan = patchedPlans.get(plate);
+function patchedPlan(field = session.fieldOf(run)) {
+  let plan = patched.get(field);
   if (!plan) {
-    plan = structuredClone(plate.plan);
-    for (const change of plate.changes) change.patch(plan);
-    patchedPlans.set(plate, plan);
+    plan = structuredClone(field.plan);
+    for (const change of field.changes) change.patch(plan);
+    patched.set(field, plan);
   }
   return plan;
 }
@@ -71,18 +59,23 @@ const view = {
 };
 
 function pose() {
-  if (shot === null) return;
-  const staged = stageShot(shot, plates, {
-    plate: integerParam('plate', 1),
-    found: integerParam('found', 0),
-    hint: params.get('hint') === '1',
-    seconds: FRAME_SECONDS,
-  });
-  run = staged.run;
-  frameScreen = staged.screen;
+  if (shot === 'play') {
+    const index = Math.max(0, Math.min(fields.length - 1, integerParam('field', 1) - 1));
+    const field = fields[index];
+    const count = Math.max(0, Math.min(field.changes.length, integerParam('found', 0)));
+    session.stage(run, index, field.changes.slice(0, count).map(({ id }) => id));
+    run.startedAt = 1;
+    if (params.get('hint') === '1') session.spendHint(run, SHOT_TIME);
+    run.timeLeft = index === 1 ? 24 : 31;
+    if (count === field.changes.length) run.fieldDoneAt = SHOT_TIME;
+  } else if (shot === 'end') {
+    const index = fields.length - 1;
+    session.stage(run, index, fields[index].changes.map(({ id }) => id));
+    run.startedAt = 1;
+    run.timeLeft = 19;
+    session.settleField(run, SHOT_TIME);
+  }
 }
-
-let frameScreen = null;
 
 function guard(draw, ...args) {
   ctx.save();
@@ -99,20 +92,20 @@ function guard(draw, ...args) {
 }
 
 function printImage(plan) {
-  let image = printImages.get(plan);
+  let image = prints.get(plan);
   if (!image) {
     image = document.createElement('canvas');
     image.width = PANEL.w;
     image.height = PANEL.h;
     paintPlan(image.getContext('2d'), plan);
-    printImages.set(plan, image);
+    prints.set(plan, image);
   }
   return image;
 }
 
-function drawPrint(ctx, plate, print) {
+function drawPrint(ctx, field, print) {
   const { x, y } = PANELS[print];
-  const plan = print === 0 ? plate.plan : patchedPlan(plate);
+  const plan = print === 0 ? field.plan : patchedPlan(field);
   ctx.drawImage(printImage(plan), x, y);
 }
 
@@ -124,56 +117,65 @@ function drawMissOnPrint(ctx, point, age) {
   drawMiss(ctx, point, age);
 }
 
-function drawPlateClear(ctx, plate) {
-  const width = 470;
-  const x = 24 + 840 - width;
-  roundRect(ctx, x, 636, width, 34, 6);
+function clearMessage(field) {
+  return `FIELD CLEARED · ${field.title.toUpperCase()} · ${session.totalFound(run)} FOUND TOTAL`;
+}
+
+function drawFieldCleared(ctx, field) {
+  // Use the empty end of the chip row so the last-find line stays visible.
+  const width = 400;
+  const x = CHIPS.x + CHIPS.w - width;
+  roundRect(ctx, x, CHIPS.y, width, CHIPS.h, 6);
   ctx.fillStyle = UI.gold;
   ctx.fill();
   ctx.textBaseline = 'middle';
-  tracked(ctx, `PLATE CLEARED · ${plate.title.toUpperCase()} · ${session.totalFound(run)} FOUND`, x + width / 2, 653, {
-    align: 'center', size: 13, spacing: 0.8, font: TYPE.mono,
+  tracked(ctx, clearMessage(field), x + width / 2, CHIPS.y + CHIPS.h / 2, {
+    align: 'center', size: 12, spacing: 0.7, font: TYPE.mono,
   });
 }
 
 function render(seconds) {
-  const plate = session.plateOf(run);
+  const field = session.fieldOf(run);
   guard(drawHud, run, view, seconds);
-  if (screenOf(run) === SCREEN_PLAY && run.plateDoneAt !== null) guard(drawPlateClear, plate);
+  if (clearing()) guard(drawFieldCleared, field);
   const age = run.lastFind ? seconds - run.lastFindAt : 9;
-  const hinting = run.hintAt && seconds < run.hintUntil && !run.lost;
+  const hint = run.hintAt && seconds < run.hintUntil && !run.lost;
   for (let print = 0; print < PANELS.length; print++) {
-    guard(drawPrint, plate, print);
-    for (const change of plate.changes) {
+    guard(drawPrint, field, print);
+    for (const change of field.changes) {
       if (!run.found.has(`${run.index}:${change.id}`)) continue;
       const latest = change === run.lastFind;
       guard(drawRing, change, print, { age: latest ? age : 9 });
       if (latest && age < POP_TIME) guard(drawPop, change, print, age);
     }
-    if (hinting) guard(drawHint, run.hintAt, print, seconds);
-    guard(drawCaption, PANELS[print].x + PANEL.w / 2, 88, print === 0 ? 'PRINT ONE' : 'PRINT TWO', { bg: UI.panel });
+    if (hint) guard(drawHint, run.hintAt, print, seconds);
+    guard(drawCaption, PANELS[print].x + PANEL.w / 2, 78, print === 0 ? 'PRINT ONE' : 'PRINT TWO', { bg: UI.panel });
   }
   if (view.miss && seconds - view.miss.at < MISS_TIME) {
     guard(drawMissOnPrint, view.miss, seconds - view.miss.at);
   }
   if (playing() && view.key.active) guard(drawProbe, view.key);
-  else if (view.pointer && playing()) {
+  else if (view.pointer) {
     for (let print = 0; print < PANELS.length; print++) guard(drawCursor, view.pointer, print);
   }
 }
 
 function playing() {
-  return screenOf(run) === SCREEN_PLAY;
+  return run.startedAt !== 0 && !run.won && !run.lost;
+}
+
+function clearing() {
+  return playing() && run.fieldDoneAt !== null;
 }
 
 function updateClock(seconds) {
   if (!playing()) return;
-  if (run.plateDoneAt !== null) {
-    if (seconds - run.plateDoneAt < PLATE_CLEAR_HOLD) return;
-    const outcome = session.settlePlate(run, seconds);
+  if (run.fieldDoneAt !== null) {
+    if (seconds - run.fieldDoneAt < FIELD_CLEAR_TIME) return;
+    const outcome = session.settleField(run, seconds);
     clockAt = seconds;
     view.miss = null;
-    if (outcome === 'advanced') sound.playPlateEnd();
+    if (outcome === 'advanced') sound.playFieldEnd();
     else if (outcome === 'won') sound.playWin();
     return;
   }
@@ -183,28 +185,30 @@ function updateClock(seconds) {
   if (session.tick(run, dt) === 'lost') sound.playLost();
   else {
     const second = Math.ceil(run.timeLeft);
-    if (second < 14 && second < before) sound.playTick(second);
+    if (second < 12 && second < before) sound.playTick(second);
   }
 }
 
 function announce() {
   if (!status) return;
-  const plate = session.plateOf(run);
   let message;
   if (run.won) message = `All ${session.totalFound(run)} changes found. Press Space to play again.`;
-  else if (run.lost) message = 'The light went out. Press Space to try again.';
-  else if (!run.startedAt) message = 'The Clockmaker’s Attic. Press Space to start.';
-  else if (run.plateDoneAt !== null) message = `${plate.title} cleared. ${session.totalFound(run)} found in all.`;
+  else if (run.lost) message = 'The field went dark. Press Space to try again.';
+  else if (!run.startedAt) message = 'Balloon Rally. Press Space to start.';
   else {
-    message = `${plate.title}. ${session.remaining(run)} still hidden. ${run.hintsLeft} hints left. `;
+    const field = session.fieldOf(run);
+    message = clearing() ? `${clearMessage(field)}. ` : `${field.title}. ${session.remaining(run)} changes left. ${run.hintsLeft} hints left. `;
     if (run.lastMiss && run.streak === 0) message += `${run.misses} ${run.misses === 1 ? 'miss' : 'misses'}.`;
-    else if (run.lastFind) message += `${run.lastFind.label} Streak ${run.streak}.`;
+    else if (run.lastFind) {
+      message += `${run.lastFind.label.toUpperCase()} · +${session.CLOCK.findBonus}s · STREAK ${run.streak}`;
+    }
+    message = message.trimEnd();
   }
   if (status.textContent !== message) status.textContent = message;
 }
 
 function frame(now) {
-  const seconds = shot === null ? now / 1000 : FRAME_SECONDS;
+  const seconds = shot === null ? now / 1000 : SHOT_TIME;
   if (shot === null) updateClock(seconds);
   render(seconds);
   announce();
@@ -213,7 +217,7 @@ function frame(now) {
 }
 
 function restart(seconds) {
-  run = session.newSession(plates);
+  run = session.newSession(fields);
   run.startedAt = seconds || Number.EPSILON;
   clockAt = seconds;
   view.miss = null;
@@ -221,8 +225,8 @@ function restart(seconds) {
 }
 
 function search(point, seconds) {
-  if (!playing() || run.plateDoneAt !== null) return;
-  const change = changeAt(session.plateOf(run), point.x, point.y);
+  if (!playing() || run.fieldDoneAt !== null) return;
+  const change = changeAt(session.fieldOf(run), point.x, point.y);
   if (change) {
     if (run.found.has(`${run.index}:${change.id}`)) return;
     session.recordFind(run, change, seconds);
@@ -237,7 +241,7 @@ function search(point, seconds) {
 }
 
 function hint(seconds) {
-  if (!playing() || run.plateDoneAt !== null || !session.spendHint(run, seconds)) return;
+  if (!playing() || run.fieldDoneAt !== null || !session.spendHint(run, seconds)) return;
   sound.playHint();
   updateClock(seconds);
 }
@@ -257,7 +261,7 @@ function localPoint({ x, y }) {
 }
 
 function onRibbon({ x, y }) {
-  return x >= 24 && x < 864 && y >= 636 && y < 712;
+  return x >= CHIPS.x && x < CHIPS.x + CHIPS.w && y >= CHIPS.y && y < STATUS.y + STATUS.h;
 }
 
 function pointerMove(event) {
@@ -336,14 +340,7 @@ function keyDown(event) {
 }
 
 pose();
-window.__attic = {
-  get run() { return run; },
-  plates,
-  session,
-  patchedPlan,
-  view,
-  screen: () => (frameScreen ?? screenOf(run)),
-};
+window.__rally = { get run() { return run; }, fields, session, patchedPlan, view };
 if (shot === null) {
   canvas.addEventListener('pointermove', pointerMove);
   canvas.addEventListener('pointerleave', pointerLeave);
