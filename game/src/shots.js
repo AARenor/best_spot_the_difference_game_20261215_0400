@@ -1,8 +1,12 @@
 import { HINT_SECONDS } from './config.js';
 
+// Three frames a player really reaches: a first room with two of its six shifts circled and four
+// still hidden, a second room well underway with four of nine, and the last room's batch half found.
+// Every frame leaves several shifts unfound, so the sheet shows a hunt in progress on all three
+// printings rather than a finished plate.
 const STAGES = {
-  start: { index: 0, found: 5, clock: 92, hint: true },
-  play: { index: 1, found: 7, clock: 61, hint: false },
+  start: { index: 0, found: 2, clock: 92, hint: true },
+  play: { index: 1, found: 4, clock: 61, hint: false },
   end: { index: 2, found: 6, clock: 24, hint: true },
 };
 
