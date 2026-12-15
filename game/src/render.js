@@ -43,8 +43,7 @@ function masthead(ctx, run) {
 
   // The room chip, centred: which room of the set, its name, its hour and how hard it is.
   const chipW = 462;
-  const chipX = (BOARD.width - chipW) / 2;
-  box(ctx, chipX, 18, chipW, 52, '#3a3140', 2, 8, '#4d4256');
+  const chipX = (BOARD.width - chipW) / 2;  box(ctx, chipX, 18, chipW, 52, '#3a3140', 2, 8, '#4d4256');
   label(ctx, `ROOM ${run.room + 1} OF ${run.rooms.length}`, chipX + 18, 39, {
     font: `700 11px ${FONT_UI}`, color: '#cbbbd4', spacing: 2,
   });
@@ -62,11 +61,11 @@ function masthead(ctx, run) {
   // The count still hidden: the largest thing on the board, so the sheet keeps it legible.
   const left = remaining(run);
   const countX = BOARD.width - 300;
-  label(ctx, String(left), countX + 40, 74, {
-    font: `700 58px ${FONT_DISPLAY}`, color: left === 1 ? '#f0b24a' : PAPER, align: 'right',
+  label(ctx, String(left), countX + 46, 78, {
+    font: `700 66px ${FONT_DISPLAY}`, color: left === 1 ? '#f0b24a' : PAPER, align: 'right',
   });
-  label(ctx, 'STILL', countX + 50, 34, { font: `700 14px ${FONT_UI}`, color: '#cbbbd4', spacing: 2.2 });
-  label(ctx, 'HIDDEN', countX + 50, 52, { font: `700 14px ${FONT_UI}`, color: '#cbbbd4', spacing: 2.2 });
+  label(ctx, 'STILL', countX + 56, 34, { font: `700 15px ${FONT_UI}`, color: '#cbbbd4', spacing: 2.2 });
+  label(ctx, 'HIDDEN', countX + 56, 54, { font: `700 15px ${FONT_UI}`, color: '#cbbbd4', spacing: 2.2 });
 
   // The clock, its bar draining with it.
   const clock = clockText(run.seconds);
@@ -93,12 +92,12 @@ function printing(ctx, run, side, canvas, plates) {
   const caption = side === 0 ? 'THE ORIGINAL' : `SHIFTED · ${room.spots.length} CHANGES`;
   box(ctx, x + 8, PRINTING.y + 5, PRINTING.w - 16, PRINTING.caption - 8,
     side === 0 ? '#efe0c4' : palette.accent, 0, 4);
-  label(ctx, caption, x + 16, PRINTING.y + 21, {
-    font: `700 15px ${FONT_UI}`, color: side === 1 ? '#fff8ee' : '#6f5f52', spacing: 2,
+  label(ctx, caption, x + 16, PRINTING.y + 22, {
+    font: `700 17px ${FONT_UI}`, color: side === 1 ? '#fff8ee' : '#6f5f52', spacing: 2,
   });
   label(ctx, side === 0 ? room.room.name.toUpperCase() : `${room.room.hour} · ${room.room.difficulty}`,
-    x + PRINTING.w - 16, PRINTING.y + 21, {
-      font: `700 13px ${FONT_UI}`, color: side === 1 ? '#ffe9d6' : '#8d7c6c', align: 'right', spacing: 1.4,
+    x + PRINTING.w - 16, PRINTING.y + 22, {
+      font: `700 14px ${FONT_UI}`, color: side === 1 ? '#ffe9d6' : '#8d7c6c', align: 'right', spacing: 1.4,
     });
   const sx = x + PRINTING.pad;
   const sy = PRINTING.y + PRINTING.caption;
@@ -173,7 +172,7 @@ function footer(ctx, run) {
     font: `700 19px ${FONT_UI}`, color: PAPER, spacing: 1.4,
   });
   label(ctx, 'ARROWS AIM · ENTER MARKS · H HINT', 30, top + 70, {
-    font: `600 14px ${FONT_UI}`, color: '#a99cb0', spacing: 1.2,
+    font: `600 15px ${FONT_UI}`, color: '#a99cb0', spacing: 1.2,
   });
 
   // The set: one card per room, its changes rung over its total, the room being hunted lit.
