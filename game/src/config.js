@@ -1,85 +1,70 @@
-// Every measure the board is laid out with, the three room palettes, and the numbers the rules run
-// on. Nothing here draws: the painters read a palette, the renderer reads the frame geometry.
-export const BOARD = { width: 1280, height: 820 };
+export const BOARD_WIDTH = 1280;
+export const BOARD_HEIGHT = 820;
+export const MASTHEAD_HEIGHT = 78;
+export const FOOTER_Y = 740;
+export const PLATE_SIZE = 628;
+export const LEFT_X = 6;
+export const RIGHT_X = 646;
+export const PLATE_Y = 106;
+export const PLATE_RIM = 5;
+export const PLATE_X = [LEFT_X, RIGHT_X];
+export const COVER_ACTION = { x: 415, width: 450, height: 62, titleY: 628, resultY: 610 };
 
-// The masthead across the top and the footer strip under the two printings.
-export const MASTHEAD = { height: 92 };
-export const FOOTER = { top: 728, height: 92 };
+export const MARK_RADIUS = 22;
+export const HIT_REACH = 40;
+export const HINT_RADIUS = 40;
+export const MIN_SHIFT_SPACING = 60;
+export const MIN_CHANGED_PIXELS = 140;
+export const DIFF_THRESHOLD = 42;
 
-// The two printings: one frame each, a caption band on top, the scene inside an ink border.
-export const PRINTING = { x: [16, 648], y: 98, w: 616, h: 622, caption: 30, pad: 6 };
-export const SCENE = { width: 604, height: 580 };
+export const CLOCK_SECONDS = 119;
+export const ROOM_BONUS_SECONDS = 6;
+export const MISS_SECONDS = 4;
+export const HINT_SECONDS = 6;
+export const HINTS_PER_ROOM = 3;
+export const HINT_RING_SECONDS = 5;
+export const FIND_POINTS = 100;
+export const STREAK_STEP_POINTS = 20;
+export const CLEAR_POINTS = 150;
+export const STREAK_WINDOW = 5;
+export const BURST_SECONDS = 0.6;
+export const CHIP_SECONDS = 1.15;
 
-// The ring that marks a found change, and the two limits a change has to keep.
-export const MARK = { radius: 26, width: 3, margin: 34 };
-export const MIN_GAP = 86;
+export const DISPLAY_FONT = 'Georgia, serif';
+export const UI_FONT = 'system-ui, sans-serif';
+export const CLOCK_FONT = 'monospace';
+export const INK = '#2c211c';
 
-// The clock, what a find is worth, and what a mistake or a hint costs.
-export const CLOCK_SECONDS = 105;
-export const ROOM_BONUS_SECONDS = 8;
-export const HINT_COST_SECONDS = 5;
-export const MISS_COST_SECONDS = 3;
-export const HINTS_PER_ROOM = 2;
-export const HINT_PULSE_SECONDS = 4.5;
-export const BURST_SECONDS = 0.55;
+export const PRINT = {
+  paper: '#f6e9ce', slip: '#ebd8b3', rule: '#ac8b61', gold: '#edb955',
+  rust: '#914b36', red: '#a43e33', green: '#3e5b47', dim: '#5e493a', white: '#fff9e9',
+};
 
-// How many changes each room hides, in the order the rooms are played: a gentle room, a busy one, and
-// a wall of kites drying where the shifts are small.
-export const ROOM_SHIFTS = [4, 6, 7];
+export const DOUGH = {
+  wall: '#ead3a5', plaster: '#f4dfb7', grout: '#917960',
+  tile: ['#b2b69a', '#c4c6a9', '#a2ad93'], floor: ['#bc8c65', '#c89a71', '#ad7b59'],
+  grain: '#845c46', oak: '#a7623e', honey: '#d8a066', endgrain: '#79482f',
+  sage: '#668476', rust: '#a74f39', wine: '#774047', sky: '#779ca4',
+  sunrise: '#efb755', roof: '#536765', cream: '#f5e1b5', gold: '#eab252',
+  crust: '#bb793f', forest: '#495e4a',
+};
 
-export const FONT_DISPLAY = 'Georgia, "Times New Roman", serif';
-export const FONT_UI = 'system-ui, "Segoe UI", Arial, sans-serif';
-export const FONT_MONO = 'ui-monospace, "DejaVu Sans Mono", monospace';
+export const EMBER = {
+  wall: '#ddaa8d', plaster: '#ecc1a5', grout: '#845f58',
+  tile: ['#849a92', '#a4ada0', '#728d86'], floor: ['#a77760', '#bb8d71', '#b18168'],
+  grain: '#744f44', oak: '#935841', honey: '#d49560', endgrain: '#714331',
+  sage: '#667f78', rust: '#b55b40', wine: '#783e48', sky: '#96aead',
+  sunrise: '#f4c274', roof: '#6b5c61', cream: '#f7dcb1', gold: '#eab04d',
+  crust: '#b76a3a', forest: '#465d54',
+};
 
-export const INK = '#2b2430';
-export const PAPER = '#f7eeda';
+export const SUNLIT = {
+  wall: '#efd595', plaster: '#f6e2ae', grout: '#8b8262',
+  tile: ['#a7c7ae', '#c6d1ad', '#91b5a2'], floor: ['#c39566', '#d2a574', '#b8855f'],
+  grain: '#8b6349', oak: '#a46c49', honey: '#dfa568', endgrain: '#784e38',
+  sage: '#609482', rust: '#b65e44', wine: '#764354', sky: '#90bbc0',
+  sunrise: '#f6c650', roof: '#65817a', cream: '#f9e8bc', gold: '#eeb84e',
+  crust: '#ba7739', forest: '#406253',
+};
 
-// Three palettes of one workshop at three hours. Each is flat: no gradients, no grain, so a
-// silhouette keeps its edge when the judge's sheet shrinks the frame.
-export const PALETTES = [
-  {
-    name: 'dawn',
-    wall: '#c5d1c9',
-    wallInk: '#aebbb2',
-    floor: '#a87a51',
-    floorInk: '#8b6240',
-    wood: '#ddb782',
-    woodInk: '#a87e4e',
-    paper: '#f7eeda',
-    plate: '#f2e5cb',
-    sky: '#bfd2d6',
-    accent: '#c2603f',
-    tones: ['#c2603f', '#3f6f78', '#e3a937', '#84945c', '#a8455a'],
-    deep: '#2f5a62',
-  },
-  {
-    name: 'morning',
-    wall: '#e3cfa6',
-    wallInk: '#c9b087',
-    floor: '#9d6a45',
-    floorInk: '#7f5334',
-    wood: '#c99a5f',
-    woodInk: '#946a3b',
-    paper: '#fbf1d9',
-    plate: '#f6e6c2',
-    sky: '#c8d6c6',
-    accent: '#b8503c',
-    tones: ['#2f6b74', '#b8503c', '#dda23a', '#5f7a45', '#8d4a63'],
-    deep: '#27595f',
-  },
-  {
-    name: 'daylight',
-    wall: '#ccd9e2',
-    wallInk: '#b2c2ce',
-    floor: '#8f6044',
-    floorInk: '#744c34',
-    wood: '#dfbf8d',
-    woodInk: '#a8814f',
-    paper: '#f8f0dd',
-    plate: '#eef2f4',
-    sky: '#a6c9e0',
-    accent: '#c05e3c',
-    tones: ['#c05e3c', '#37707c', '#e6b44a', '#6f8a5a', '#9b4560'],
-    deep: '#2b5c68',
-  },
-];
+export const ROOM_PALETTES = [DOUGH, EMBER, SUNLIT];

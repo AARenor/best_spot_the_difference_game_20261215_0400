@@ -1,35 +1,40 @@
-// Serve game/ so the loft can be played locally: `node serve.ts` puts it on http://localhost:8080.
-// Node 22's standard library only, no build step. It sends the handful of content types a canvas game
-// needs, adds no-store so a reload always shows the current picture, and refuses any path that lands
-// outside game/. A development convenience, never a server for the open internet.
+// A tiny static server for game/ (Node 22, standard library only), so the bakery can be played
+// without a build step: `node serve.ts` serves game/ on http://localhost:8080.
+//
+// It sends the MIME types a browser game needs, refuses any path outside game/, and adds a
+// no-store header so a reload always shows the current picture. A development tool, not a web
+// server for the internet.
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(fileURLToPath(new URL('./game', import.meta.url)));
-const flag = process.argv.indexOf('--port');
-const asked = flag === -1 ? 8080 : Number(process.argv[flag + 1]);
-const port = Number.isInteger(asked) && asked > 0 && asked < 65536 ? asked : 8080;
+const args = process.argv.slice(2);
+const portIndex = args.indexOf('--port');
+const requested = portIndex === -1 ? 8080 : Number(args[portIndex + 1]);
+const port = Number.isInteger(requested) && requested > 0 && requested < 65536 ? requested : 8080;
 
-const TYPES = {
+const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
   '.webp': 'image/webp',
   '.wav': 'audio/wav',
+  '.woff2': 'font/woff2',
 };
 
 createServer((request, response) => {
-  let pathname;
+  const url = new URL(request.url ?? '/', 'http://localhost');
+  let pathname: string;
   try {
-    pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
+    pathname = decodeURIComponent(url.pathname);
   } catch {
     response.writeHead(400).end('bad request');
     return;
@@ -40,21 +45,18 @@ createServer((request, response) => {
     response.writeHead(403).end('outside the game folder');
     return;
   }
-  let size;
   try {
     const stat = statSync(file);
     if (!stat.isFile()) throw new Error('not a file');
-    size = stat.size;
+    response.writeHead(200, {
+      'content-type': MIME[extname(file)] ?? 'application/octet-stream',
+      'content-length': stat.size,
+      'cache-control': 'no-store',
+    });
+    createReadStream(file).pipe(response);
   } catch {
     response.writeHead(404).end('not found');
-    return;
   }
-  response.writeHead(200, {
-    'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
-    'content-length': size,
-    'cache-control': 'no-store',
-  });
-  createReadStream(file).pipe(response);
-}).listen(port, '127.0.0.1', () => {
-  console.log(`Kite Loft is at http://localhost:${port} — Ctrl+C to stop.`);
+}).listen(port, () => {
+  console.log(`Baker's Dozen is served at http://localhost:${port} — press Ctrl+C to stop.`);
 });

@@ -1,56 +1,69 @@
-// The three sounds the loft makes, all of them drawn by the browser's own oscillator at the moment of
-// the find: a rising two-note chime for a change rung, a dry knock for a click that found nothing, and
-// a short arpeggio when a room falls. The audio context is made on the first gesture, as browsers ask.
 export function createSound() {
-  let audio = null;
+  let context;
+  let output;
+  let muted = false;
+  let unavailable = false;
 
-  function context() {
-    if (audio) return audio;
-    const Ctor = window.AudioContext ?? window.webkitAudioContext;
-    if (!Ctor) return null;
-    audio = new Ctor();
-    return audio;
+  function unlock() {
+    if (unavailable) return;
+    if (!context) {
+      const Audio = globalThis.AudioContext ?? globalThis.webkitAudioContext;
+      if (!Audio) {
+        unavailable = true;
+        return;
+      }
+      try {
+        context = new Audio();
+      } catch {
+        unavailable = true;
+        return;
+      }
+      output = context.createGain();
+      output.gain.value = muted ? 0 : 0.19;
+      output.connect(context.destination);
+    }
+    if (context.state === 'suspended') context.resume().catch(() => {});
   }
 
-  /** One note, from the oscillator to the speakers, with its own short envelope. */
-  function note(frequency, start, length, gain = 0.09, shape = 'triangle') {
-    const engine = context();
-    if (!engine) return;
-    const at = engine.currentTime + start;
-    const voice = engine.createOscillator();
-    const level = engine.createGain();
-    voice.type = shape;
-    voice.frequency.setValueAtTime(frequency, at);
-    level.gain.setValueAtTime(0.0001, at);
-    level.gain.exponentialRampToValueAtTime(gain, at + 0.012);
-    level.gain.exponentialRampToValueAtTime(0.0001, at + length);
-    voice.connect(level);
-    level.connect(engine.destination);
-    voice.start(at);
-    voice.stop(at + length + 0.02);
+  function note(frequency, delay, duration, volume, type = 'sine', end = frequency) {
+    const at = context.currentTime + delay;
+    const oscillator = context.createOscillator();
+    const envelope = context.createGain();
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(frequency, at);
+    oscillator.frequency.exponentialRampToValueAtTime(end, at + duration);
+    envelope.gain.setValueAtTime(0.001, at);
+    envelope.gain.exponentialRampToValueAtTime(volume, at + 0.009);
+    envelope.gain.exponentialRampToValueAtTime(0.001, at + duration);
+    oscillator.connect(envelope);
+    envelope.connect(output);
+    oscillator.start(at);
+    oscillator.stop(at + duration);
   }
 
   return {
-    /** A find: the note climbs with each change already rung, so a run has a tune. */
-    found(count) {
-      const base = 392 * Math.pow(2, Math.min(9, count) / 12);
-      note(base, 0, 0.12, 0.08);
-      note(base * 1.5, 0.06, 0.18, 0.06);
+    unlock,
+    setMuted(value) {
+      muted = value;
+      if (output) output.gain.setValueAtTime(muted ? 0 : 0.19, context.currentTime);
+    },
+    find(streak) {
+      if (!context || muted) return;
+      const root = 440 * 2 ** (Math.min(14, Math.max(0, streak - 1)) / 12);
+      note(root, 0, 0.14, 0.43, 'triangle');
+      note(root * 1.5, 0.07, 0.2, 0.34);
     },
     miss() {
-      note(150, 0, 0.09, 0.06, 'square');
+      if (context && !muted) note(143, 0, 0.17, 0.62, 'triangle', 61);
     },
-    hint() {
-      note(660, 0, 0.1, 0.05, 'sine');
-      note(880, 0.08, 0.14, 0.04, 'sine');
+    win() {
+      if (!context || muted) return;
+      note(523.25, 0, 0.2, 0.48, 'triangle');
+      note(659.25, 0.11, 0.23, 0.46, 'triangle');
+      note(783.99, 0.23, 0.45, 0.55, 'triangle');
     },
-    fanfare() {
-      const steps = [392, 494, 587, 784];
-      steps.forEach((step, index) => note(step, index * 0.09, 0.26, 0.07));
-    },
-    failed() {
-      const steps = [330, 262, 196];
-      steps.forEach((step, index) => note(step, index * 0.12, 0.3, 0.07, 'sawtooth'));
+    menu() {
+      if (context && !muted) note(370, 0, 0.08, 0.27, 'sine', 510);
     },
   };
 }

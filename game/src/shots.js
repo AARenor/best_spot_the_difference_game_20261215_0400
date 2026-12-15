@@ -1,79 +1,40 @@
-// The three frames the screenshots are taken from. Each one builds the loft from the seed and plays
-// the real rules forward by hand, so the frame is what a run of this seed really looks like: no frame
-// is drawn from a mock state, and the same seed always gives the same three frames. The three frames
-// step through the set, so the sheet shows a hunt opening, a hunt in trouble and the last room nearly
-// won, each with some changes rung and some still hidden.
-import { SCREEN, createRun, begin, hint, mark, tick } from './rules.js';
-import { prepareRoom } from './render.js';
-import { createRandom } from './random.js';
+import { HINT_SECONDS } from './config.js';
 
-/** Ring `count` changes of the room being played, as a player working across the plate would. */
-function ringSome(run, count) {
-  const room = run.rooms[run.room];
-  for (let index = 0; index < count && index < room.spots.length; index += 1) {
-    const spot = room.spots[index];
-    mark(run, spot.cx, spot.cy);
+// Three frames a player really reaches: a first room with two of its six shifts circled and four
+// still hidden, a second room well underway with four of nine, and the last room's batch half found.
+// Every frame leaves several shifts unfound, so the sheet shows a hunt in progress on all three
+// printings rather than a finished plate.
+const STAGES = {
+  start: { index: 0, found: 2, clock: 92, hint: true },
+  play: { index: 1, found: 4, clock: 61, hint: false },
+  end: { index: 2, found: 6, clock: 24, hint: true },
+};
+
+export function stageShot(run, name) {
+  if (!Object.hasOwn(STAGES, name)) return false;
+  const stage = STAGES[name];
+  run.restart();
+  for (let index = 0; index < stage.index; index++) {
+    for (const shift of run.here()) {
+      run.tap(shift.x, shift.y, 1);
+      run.tick(0.7);
+    }
+    run.tick(6);
   }
-}
 
-/** Ring every change still unmarked in the room being played, which clears it. */
-function ringAll(run) {
-  const room = run.rooms[run.room];
-  for (const spot of room.spots) mark(run, spot.cx, spot.cy);
-}
-
-/** Run the clock forward in quarter seconds until it reads `target`. */
-function setClock(run, target) {
-  let guard = 0;
-  while (run.seconds > target && run.screen === SCREEN.PLAY && guard < 800) {
-    tick(run, 0.25);
-    guard += 1;
+  const gap = 1.25;
+  const pose = 0.22;
+  const hintCost = stage.hint ? HINT_SECONDS : 0;
+  run.tick(run.clock - stage.clock - hintCost - gap * (stage.found - 1) - pose);
+  for (let i = 0; i < stage.found; i++) {
+    const shift = run.here()[i];
+    run.tap(shift.x, shift.y, 1);
+    if (i < stage.found - 1) run.tick(gap);
   }
-}
-
-/** Open the room after a clear, the way a player's space press would. */
-function advance(run) {
-  if (run.room >= run.rooms.length - 1) return run;
-  run.room += 1;
-  run.hints = 2;
-  run.hintSpot = null;
-  run.screen = SCREEN.PLAY;
-  return run;
-}
-
-/** The frame, its two plates, ready to paint. */
-function staged(run) {
-  return { run, plates: prepareRoom(run.rooms[run.room]) };
-}
-
-/**
- * Stage one scene. The names are the bounty's: start is the quiet first room with half its changes
- * rung, play is the busy string room with a hint burning, end is the drying wall one change from
- * clear with the clock nearly out.
- */
-export function stageShot(name, seed) {
-  const run = createRun(createRandom(seed));
-  begin(run);
-  if (name === 'play') {
-    ringAll(run);
-    advance(run);
-    ringSome(run, 2);
-    setClock(run, 62);
-    hint(run);
-    // The hint is asked for at the moment of the shot, so its pulse is at full strength.
-    run.hintLeft = 4.2;
-    return staged(run);
-  }
-  if (name === 'end') {
-    ringAll(run);
-    advance(run);
-    ringAll(run);
-    advance(run);
-    ringSome(run, run.rooms[2].spots.length - 1);
-    setClock(run, 13);
-    return staged(run);
-  }
-  ringSome(run, 2);
-  setClock(run, 88);
-  return staged(run);
+  if (stage.hint) run.useHint();
+  // The frames are posed after the burst and the score chips have faded: a screenshot should show the
+  // hunt, not a popup from the last second of it. The clock is then wound to the stage's own reading.
+  run.tick(1.5);
+  if (run.clock > stage.clock) run.tick(run.clock - stage.clock);
+  return true;
 }

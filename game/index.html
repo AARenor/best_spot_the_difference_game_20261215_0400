@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kite Loft — a spot-the-difference morning</title>
+  <title>Baker's Dozen</title>
+  <link rel="icon" href="./icon.png">
   <style>
-    html, body { height: 100%; margin: 0; overflow: hidden; background: #241d26; }
+    html, body { height: 100%; margin: 0; overflow: hidden; background: #271f1a; }
     body { display: grid; place-items: center; }
     canvas {
       display: block;
@@ -16,20 +17,25 @@
       cursor: crosshair;
       touch-action: manipulation;
     }
-    canvas:focus-visible { outline: 3px solid #c2603f; outline-offset: -3px; }
-    .sr-only {
-      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-      overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+    canvas:focus-visible { outline: 3px solid #914b36; outline-offset: -3px; }
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
   </style>
-  <link rel="icon" href="./icon.svg">
 </head>
 <body>
   <canvas id="board" width="1280" height="820" tabindex="0"
-    aria-label="Kite Loft, a spot-the-difference game. The loft is printed twice; click or tap a change on either printing. Arrow keys move the lens, Enter marks, H asks for a hint.">
-    Kite Loft needs a browser with canvas support.
+    aria-label="Baker's Dozen, a spot-the-difference puzzle. Use the arrow keys to aim and Enter or Space to mark a shift.">
+    Baker's Dozen requires a browser with canvas support.
   </canvas>
-  <p id="status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+  <div id="status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

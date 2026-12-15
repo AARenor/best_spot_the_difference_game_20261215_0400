@@ -1,78 +1,104 @@
-// The keys and the pointer, turned into the four things the game listens for: a mark on a plate, a
-// hint, a start or a restart. The lens the arrow keys move is kept here too, in plate space, so a
-// player with no mouse can reach every change on either printing.
-import { SCENE } from './config.js';
+import { BOARD_HEIGHT, BOARD_WIDTH, COVER_ACTION, PLATE_RIM, PLATE_SIZE } from './config.js';
+import { platePoint } from './rules.js';
 
-export const ACTION = { MARK: 1, HINT: 2, START: 4, RESTART: 8 };
-/** How far one arrow key moves the lens: small enough to land inside the smallest change's ring. */
-const LENS_STEP = 18;
+const ARROWS = {
+  ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+};
 
-export function createInput(canvas) {
-  const state = { actions: 0, lens: { x: SCENE.width / 2, y: SCENE.height / 2 }, pointer: null, keys: false };
+export function attachInput(board, run, actions) {
+  const cursor = { lens: null };
+  const inset = PLATE_RIM + 14;
+  const far = PLATE_SIZE - inset;
+  const middle = PLATE_SIZE / 2;
 
-  /** A point in the canvas's own 1280x820 space, whatever size the page gives it. */
-  function toBoard(event) {
-    const bounds = canvas.getBoundingClientRect();
+  function boardPoint(event) {
+    const bounds = board.getBoundingClientRect();
     return {
-      x: ((event.clientX - bounds.left) / bounds.width) * canvas.width,
-      y: ((event.clientY - bounds.top) / bounds.height) * canvas.height,
+      x: (event.clientX - bounds.left) * BOARD_WIDTH / bounds.width,
+      y: (event.clientY - bounds.top) * BOARD_HEIGHT / bounds.height,
     };
   }
 
-  canvas.addEventListener('pointerdown', (event) => {
+  function lens() {
+    return cursor.lens ??= { x: middle, y: middle, panel: 1 };
+  }
+
+  function start() {
+    run.restart();
+    cursor.lens = null;
+    actions.menu();
+  }
+
+  function mark(point) {
+    const outcome = run.tap(point.x, point.y, point.panel);
+    if (outcome) actions.tap(outcome);
+  }
+
+  board.addEventListener('pointermove', event => {
+    if (run.scene() !== 'play') return;
+    const { x, y } = boardPoint(event);
+    cursor.lens = platePoint(x, y);
+  });
+  board.addEventListener('pointerleave', () => { cursor.lens = null; });
+  board.addEventListener('pointerdown', actions.gesture);
+  board.addEventListener('click', event => {
+    if (event.button !== 0) return;
+    board.focus({ preventScroll: true });
+    actions.gesture();
+    const { x, y } = boardPoint(event);
+    const scene = run.scene();
+    if (scene !== 'play') {
+      const top = scene === 'title' ? COVER_ACTION.titleY : COVER_ACTION.resultY;
+      if (x >= COVER_ACTION.x && x <= COVER_ACTION.x + COVER_ACTION.width &&
+          y >= top && y <= top + COVER_ACTION.height) start();
+      return;
+    }
+    const point = platePoint(x, y);
+    if (!point) return;
+    cursor.lens = point;
+    mark(point);
+  });
+
+  board.addEventListener('keydown', event => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const key = event.key.toLowerCase();
+    const direction = ARROWS[event.key];
+    if (!direction && !['enter', ' ', 'h', 'r', 'm', 'escape'].includes(key)) return;
     event.preventDefault();
-    canvas.focus();
-    const point = toBoard(event);
-    state.pointer = point;
-    state.actions |= ACTION.MARK;
-    if (state.hitTest) state.hitTest(point, 'pointer');
-  });
+    if (event.repeat && !direction) return;
+    actions.gesture();
 
-  canvas.addEventListener('pointermove', (event) => {
-    state.pointer = toBoard(event);
-  });
-
-  window.addEventListener('keydown', (event) => {
-    const key = event.key;
-    if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown') {
-      event.preventDefault();
-      state.keys = true;
-      if (key === 'ArrowLeft') state.lens.x = Math.max(0, state.lens.x - LENS_STEP);
-      if (key === 'ArrowRight') state.lens.x = Math.min(SCENE.width, state.lens.x + LENS_STEP);
-      if (key === 'ArrowUp') state.lens.y = Math.max(0, state.lens.y - LENS_STEP);
-      if (key === 'ArrowDown') state.lens.y = Math.min(SCENE.height, state.lens.y + LENS_STEP);
-      return;
-    }
-    if (key === 'Enter' || key === ' ') {
-      event.preventDefault();
-      state.actions |= ACTION.MARK;
-      state.actions |= ACTION.START;
-      if (state.hitTest) state.hitTest({ ...state.lens, lens: true }, 'key');
-      return;
-    }
-    if (key === 'h' || key === 'H') {
-      event.preventDefault();
-      state.actions |= ACTION.HINT;
-      return;
-    }
-    if (key === 'r' || key === 'R') {
-      event.preventDefault();
-      state.actions |= ACTION.RESTART;
+    if (key === 'm') {
+      actions.mute();
+    } else if (key === 'r') {
+      start();
+    } else if (key === 'escape') {
+      run.openTitle();
+      cursor.lens = null;
+      actions.menu();
+    } else if (run.scene() === 'title' && (key === 'enter' || key === ' ')) {
+      start();
+    } else if (run.scene() === 'play') {
+      if (direction) {
+        const step = event.shiftKey ? 5 : 18;
+        const point = lens();
+        point.x += direction[0] * step;
+        point.y = Math.max(inset, Math.min(far, point.y + direction[1] * step));
+        if (point.x > far && point.panel === 0) {
+          point.panel = 1;
+          point.x = inset;
+        } else if (point.x < inset && point.panel === 1) {
+          point.panel = 0;
+          point.x = far;
+        } else {
+          point.x = Math.max(inset, Math.min(far, point.x));
+        }
+      } else if (key === 'h') {
+        if (run.useHint()) actions.menu();
+      } else {
+        mark(lens());
+      }
     }
   });
-
-  return {
-    state,
-    lens: () => ({ ...state.lens }),
-    /** Take the actions gathered since the last call, clearing them. */
-    take() {
-      const held = state.actions;
-      state.actions = 0;
-      return held;
-    },
-    /** What to call with a point in board space when the player presses. */
-    onHit(handler) {
-      state.hitTest = handler;
-    },
-  };
+  return cursor;
 }
