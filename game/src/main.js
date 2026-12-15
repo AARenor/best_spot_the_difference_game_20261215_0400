@@ -77,6 +77,7 @@ if (stageShot(run, params.get('shot'))) {
   board.focus({ preventScroll: true });
   report();
   paintFrame(ctx, run, view);
+  window.__lensState = () => (cursor.lens ? { ...cursor.lens } : null);
   let previous = performance.now();
   function frame(now) {
     run.tick((now - previous) / 1000);
