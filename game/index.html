@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -12,26 +12,17 @@
       place-items: center;
       background: #0d1119;
     }
+
     #board {
       display: block;
-      width: min(1152px, 100vw, 160vh);
+      width: min(100vw, 160vh, 1152px);
       height: auto;
-      touch-action: none;
-    }
-    #status {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      padding: 0;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
     }
   </style>
 </head>
 <body>
-  <canvas id="board" width="1152" height="720"></canvas>
-  <p id="status">Balloon Rally — one field printed twice. Find the changes.</p>
+  <canvas id="board" width="1152" height="720" aria-label="Balloon Rally, a spot-the-difference game"></canvas>
+  <p id="status" hidden></p>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

@@ -6,15 +6,17 @@ export function ink(alpha) {
   return `rgba(21, 27, 40, ${alpha})`;
 }
 
-function blend(a, b, t) {
-  return Math.round(a + (b - a) * t);
+function mixChannel(a, b, t, shift) {
+  const from = (a >> shift) & 255;
+  const to = (b >> shift) & 255;
+  return Math.round(from + (to - from) * t);
 }
 
 export function mix(a, b, t) {
-  const start = parseInt(a.slice(1), 16);
-  const end = parseInt(b.slice(1), 16);
-  const red = blend(start >>> 16, end >>> 16, t);
-  const green = blend((start >>> 8) & 255, (end >>> 8) & 255, t);
-  const blue = blend(start & 255, end & 255, t);
-  return `rgb(${red}, ${green}, ${blue})`;
+  const from = Number.parseInt(a.slice(1), 16);
+  const to = Number.parseInt(b.slice(1), 16);
+  const r = mixChannel(from, to, t, 16);
+  const g = mixChannel(from, to, t, 8);
+  const blue = mixChannel(from, to, t, 0);
+  return `rgb(${r}, ${g}, ${blue})`;
 }

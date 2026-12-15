@@ -1,266 +1,73 @@
-// Field 2 — Noon Regatta.
-// High blue sky with big white clouds, a regatta field with a blue water band
-// and a striped green shore, three balloons at different heights, a big
-// two-colour marquee, a sign board that says RALLY on two posts, a crowd of
-// five, bunting and two flag poles.
+import { byId } from '../plan.js';
 
-export const title = 'Noon Regatta'
-export const kicker = 'FIELD 2 · SEVEN CHANGES'
-
-function swap(plan, id, next) {
-  const at = plan.findIndex((item) => item.id === id)
-  if (at < 0) throw new Error('noon plan has no item ' + id)
-  plan[at] = { ...plan[at], ...next }
-}
-
-function drop(plan, id) {
-  const at = plan.findIndex((item) => item.id === id)
-  if (at < 0) throw new Error('noon plan has no item ' + id)
-  plan.splice(at, 1)
-}
+export const title = 'Noon Regatta';
+export const kicker = 'FIELD 2 · SEVEN CHANGES';
 
 export function build() {
   const plan = [
-    {
-      id: 'noon-sky',
-      kind: 'sky',
-      x: 0,
-      y: 0,
-      w: 538,
-      h: 520,
-      stops: [
-        { at: 0, colour: '#1a63b0' },
-        { at: 0.4, colour: '#4695d6' },
-        { at: 0.7, colour: '#8ec9ea' },
-        { at: 1, colour: '#cfe9f2' },
-      ],
-    },
-    {
-      id: 'noon-sun',
-      kind: 'sun',
-      x: 470,
-      y: 150,
-      r: 26,
-      colour: '#fff6bc',
-      rays: 10,
-      rayColour: '#ffe883',
-    },
-    {
-      id: 'noon-cloud-a',
-      kind: 'cloud',
-      x: 24,
-      y: 140,
-      w: 224,
-      h: 66,
-      colour: '#ffffff',
-      alpha: 0.96,
-    },
-    {
-      id: 'noon-cloud-b',
-      kind: 'cloud',
-      x: 226,
-      y: 92,
-      w: 256,
-      h: 72,
-      colour: '#fdfdff',
-      alpha: 0.96,
-    },
-    {
-      id: 'noon-balloon-main',
-      kind: 'balloon',
-      x: 244,
-      y: 214,
-      r: 62,
-      tilt: -0.04,
-      skin: ['#e0392b', '#ffc93c', '#fdf6e6'],
-      basket: '#8a5a34',
-      gores: 4,
-      glow: null,
-    },
-    {
-      id: 'noon-balloon-left',
-      kind: 'balloon',
-      x: 100,
-      y: 284,
-      r: 38,
-      tilt: 0.06,
-      skin: ['#2f6fa8', '#ffc93c', '#fdf6e6'],
-      basket: '#8a5a34',
-      gores: 4,
-      glow: null,
-    },
-    {
-      id: 'noon-balloon-right',
-      kind: 'balloon',
-      x: 466,
-      y: 280,
-      r: 32,
-      tilt: -0.05,
-      skin: ['#f2a63c', '#e0392b'],
-      basket: '#8a5a34',
-      gores: 4,
-      glow: null,
-    },
-    {
-      id: 'noon-ridge',
-      kind: 'band',
-      x: -70,
-      y: 298,
-      w: 690,
-      h: 66,
-      rise: 20,
-      colour: '#86bccb',
-    },
-    {
-      id: 'noon-water',
-      kind: 'band',
-      x: -20,
-      y: 318,
-      w: 580,
-      h: 90,
-      rise: 12,
-      colour: '#2f8ec8',
-    },
-    {
-      id: 'noon-field',
-      kind: 'field',
-      x: 0,
-      y: 356,
-      w: 538,
-      h: 164,
-      colour: '#5aa24e',
-      stripe: '#79bf5f',
-      stripes: 7,
-    },
-    { id: 'noon-shadow-tent', kind: 'shadow', x: 134, y: 476, rx: 104, ry: 12, alpha: 0.18 },
-    {
-      id: 'noon-marquee',
-      kind: 'tent',
-      x: 34,
-      y: 470,
-      w: 200,
-      h: 104,
-      skin: ['#2f6fa8', '#fdf6e6'],
-      door: '#243a63',
-      pennant: { dir: 1, colour: '#ff5a3c' },
-    },
-    { id: 'noon-sign-post-a', kind: 'pole', x: 402, y: 466, h: 44, colour: '#8a5a34', width: 7 },
-    { id: 'noon-sign-post-b', kind: 'pole', x: 506, y: 466, h: 44, colour: '#8a5a34', width: 7 },
-    {
-      id: 'noon-sign',
-      kind: 'sign',
-      x: 378,
-      y: 428,
-      w: 152,
-      h: 60,
-      colour: '#fdf6e6',
-      ink: '#151b28',
-      text: 'RALLY',
-      size: 26,
-    },
-    { id: 'noon-pole-a', kind: 'pole', x: 16, y: 312, h: 118, colour: '#8a5a34', width: 6 },
-    { id: 'noon-flag-a', kind: 'flag', x: 16, y: 316, w: 34, h: 26, colour: '#ff5a3c' },
-    { id: 'noon-pole-b', kind: 'pole', x: 520, y: 312, h: 118, colour: '#8a5a34', width: 6 },
-    { id: 'noon-flag-b', kind: 'flag', x: 510, y: 316, w: 24, h: 22, colour: '#2fb07a' },
-    {
-      id: 'noon-bunting',
-      kind: 'bunting',
-      x1: 0,
-      y1: 10,
-      x2: 538,
-      y2: 16,
-      sag: 8,
-      flags: 16,
-      colours: ['#ff5a3c', '#ffc93c', '#2fb07a', '#fdf6e6'],
-      skip: -1,
-    },
-    { id: 'noon-person-a', kind: 'person', x: 240, y: 512, h: 54, coat: '#d9584a', hat: '#ffc93c' },
-    { id: 'noon-person-b', kind: 'person', x: 268, y: 518, h: 46, coat: '#2f5d8a', hat: null },
-    { id: 'noon-person-c', kind: 'person', x: 296, y: 508, h: 58, coat: '#2fb07a', hat: '#fdf6e6' },
-    { id: 'noon-person-d', kind: 'person', x: 324, y: 516, h: 46, coat: '#ffc93c', hat: null },
-    { id: 'noon-person-e', kind: 'person', x: 350, y: 510, h: 50, coat: '#3a3f5c', hat: '#ff5a3c' },
-    {
-      id: 'noon-tuft-a',
-      kind: 'tuft',
-      x: 20,
-      y: 502,
-      colour: '#347a3c',
-      width: 4,
-      blades: [{ x: 0, h: 14 }, { x: 1, h: 18 }, { x: 2, h: 11 }, { x: 3, h: 16 }],
-    },
-    {
-      id: 'noon-tuft-b',
-      kind: 'tuft',
-      x: 470,
-      y: 508,
-      colour: '#347a3c',
-      width: 4,
-      blades: [{ x: 0, h: 12 }, { x: 1, h: 16 }, { x: 2, h: 10 }, { x: 3, h: 15 }],
-    },
-    {
-      id: 'noon-grain',
-      kind: 'grain',
-      x: 0,
-      y: 0,
-      w: 538,
-      h: 520,
-      count: 1000,
-      colour: '#151b28',
-      alpha: 0.05,
-    },
-  ]
+    { id: 'noon-sky', kind: 'sky', x: 0, y: 0, w: 538, h: 520, stops: [{ at: 0, colour: '#0961ca' }, { at: 0.31, colour: '#24a5ef' }, { at: 0.66, colour: '#8ce9ef' }, { at: 1, colour: '#cbf4da' }] },
+    { id: 'high-cloud-base', kind: 'cloud', x: 219, y: 79, w: 167, h: 37, colour: '#a3e4ff', alpha: 0.86 },
+    { id: 'high-cloud', kind: 'cloud', x: 215, y: 70, w: 164, h: 43, colour: '#fffaf0', alpha: 1 },
+    { id: 'east-cloud-base', kind: 'cloud', x: 472, y: 163, w: 150, h: 46, colour: '#b5ebfb', alpha: 0.93 },
+    { id: 'east-cloud', kind: 'cloud', x: 468, y: 151, w: 153, h: 52, colour: '#fffaf0', alpha: 1 },
+    { id: 'west-cloud-base', kind: 'cloud', x: 69, y: 201, w: 152, h: 33, colour: '#bbecf7', alpha: 0.9 },
+    { id: 'west-cloud', kind: 'cloud', x: 66, y: 192, w: 148, h: 39, colour: '#fffaf0', alpha: 1 },
+    { id: 'far-cloud', kind: 'cloud', x: 363, y: 231, w: 82, h: 19, colour: '#eafbf4', alpha: 0.73 },
+    { id: 'gull-one', kind: 'bird', x: 171, y: 148, size: 12, colour: '#16588f' },
+    { id: 'gull-two', kind: 'bird', x: 191, y: 140, size: 9, colour: '#16588f' },
+    { id: 'gull-three', kind: 'bird', x: 206, y: 151, size: 7, colour: '#16588f' },
+    { id: 'far-balloon', kind: 'balloon', x: 425, y: 72, r: 34, tilt: 0.12, skin: ['#382c83', '#694bca', '#a28af2', '#f7d8ff'], basket: '#633e31', gores: 7, glow: '#fff1c8' },
+    { id: 'middle-balloon', kind: 'balloon', x: 281, y: 181, r: 44, tilt: 0.08, skin: ['#007f87', '#19beae', '#9de299', '#fff0aa'], basket: '#724531', gores: 7, glow: '#fff6cf' },
+    { id: 'lead-balloon', kind: 'balloon', x: 90, y: 107, r: 48, tilt: -0.12, skin: ['#e64135', '#f76c3d', '#ffab46', '#ffe6a4'], basket: '#69412c', gores: 8, glow: '#fff8d5' },
+    { id: 'distant-west', kind: 'band', x: -40, y: 290, w: 355, h: 230, rise: 63, colour: '#3e95a8' },
+    { id: 'distant-east', kind: 'band', x: 207, y: 277, w: 385, h: 243, rise: 38, colour: '#488e9b' },
+    { id: 'sunlit-ridge', kind: 'band', x: 176, y: 303, w: 408, h: 217, rise: 42, colour: '#7fa94e' },
+    { id: 'near-ridge', kind: 'band', x: -58, y: 317, w: 432, h: 203, rise: 54, colour: '#9ab847' },
+    { id: 'rally-field', kind: 'field', x: 0, y: 313, w: 538, h: 207, colour: '#d9ca50', stripe: '#ebd56f', stripes: 6 },
+    { id: 'right-meadow', kind: 'hill', x: 426, y: 451, w: 194, h: 69, colour: '#b6ba48' },
+    { id: 'left-meadow', kind: 'hill', x: -67, y: 479, w: 239, h: 41, colour: '#b5ba4a' },
+    { id: 'parade-lane', kind: 'path', x: 364, y: 313, w: 253, h: 207, colour: '#f5dc8c' },
+    { id: 'left-fence', kind: 'fence', x: -14, y: 347, w: 91, h: 21, posts: 6, colour: '#fff0bc' },
+    { id: 'right-fence', kind: 'fence', x: 476, y: 369, w: 77, h: 22, posts: 5, colour: '#fff0bc' },
+    { id: 'mast', kind: 'pole', x: 399, y: 209, h: 87, colour: '#334d56', width: 4 },
+    { id: 'course-flag', kind: 'flag', x: 401, y: 209, w: 61, h: 31, colour: '#fa573d' },
+    { id: 'marquee-shadow', kind: 'shadow', x: 143, y: 374, rx: 120, ry: 16, alpha: 0.21 },
+    { id: 'marquee', kind: 'tent', x: 136, y: 372, w: 216, h: 110, skin: ['#fbefc2', '#ed5946'], door: '#6e3738', pennant: { dir: 1, colour: '#fcd34b' } },
+    { id: 'tree-shadow', kind: 'shadow', x: 488, y: 434, rx: 42, ry: 10, alpha: 0.19 },
+    { id: 'orchard-tree', kind: 'tree', x: 494, y: 430, h: 88, canopy: '#417e50', trunk: '#754b39' },
+    { id: 'west-bunting-post', kind: 'pole', x: 260, y: 297, h: 74, colour: '#80563d', width: 5 },
+    { id: 'east-bunting-post', kind: 'pole', x: 472, y: 294, h: 77, colour: '#80563d', width: 5 },
+    { id: 'rally-bunting', kind: 'bunting', x1: 260, y1: 299, x2: 472, y2: 296, sag: 26, flags: 9, colours: ['#ed5a42', '#286ab9', '#fff1ba', '#e89a2e'], skip: [] },
+    { id: 'back-left-shadow', kind: 'shadow', x: 283, y: 415, rx: 12, ry: 4, alpha: 0.18 },
+    { id: 'back-left-spectator', kind: 'person', x: 281, y: 413, h: 41, coat: '#e65f4b', hat: '#f8df99', skin: '#9a523a' },
+    { id: 'back-right-shadow', kind: 'shadow', x: 392, y: 426, rx: 14, ry: 4, alpha: 0.18 },
+    { id: 'back-right-spectator', kind: 'person', x: 387, y: 423, h: 45, coat: '#349486', hat: '#613e64', skin: '#f4b37f' },
+    { id: 'west-spectator-shadow', kind: 'shadow', x: 230, y: 442, rx: 14, ry: 4, alpha: 0.21 },
+    { id: 'west-spectator', kind: 'person', x: 225, y: 439, h: 47, coat: '#8c4866', hat: '#f1a339', skin: '#d88c5d' },
+    { id: 'east-spectator-shadow', kind: 'shadow', x: 448, y: 467, rx: 15, ry: 5, alpha: 0.21 },
+    { id: 'east-spectator', kind: 'person', x: 443, y: 464, h: 53, coat: '#db7450', hat: '#fff0b3', skin: '#754330' },
+    { id: 'front-spectator-shadow', kind: 'shadow', x: 332, y: 475, rx: 19, ry: 5, alpha: 0.23 },
+    { id: 'front-spectator', kind: 'person', x: 326, y: 471, h: 66, coat: '#254c9d', hat: '#263971', skin: '#ab6647' },
+    { id: 'sign-shadow', kind: 'shadow', x: 106, y: 485, rx: 70, ry: 9, alpha: 0.17 },
+    { id: 'sign-leg-left', kind: 'pole', x: 46, y: 443, h: 41, colour: '#774e38', width: 7 },
+    { id: 'sign-leg-right', kind: 'pole', x: 149, y: 443, h: 41, colour: '#774e38', width: 7 },
+    { id: 'rally-sign', kind: 'sign', x: 28, y: 420, w: 139, h: 49, colour: '#28486d', ink: '#fff1b7', text: 'RALLY', size: 26 },
+    { id: 'left-grass', kind: 'tuft', x: 14, y: 501, colour: '#778b42', width: 2, blades: [{ x: -4, h: 14 }, { x: 0, h: 21 }, { x: 5, h: 10 }] },
+    { id: 'warm-grass', kind: 'tuft', x: 177, y: 504, colour: '#ad8d37', width: 2, blades: [{ x: -3, h: 9 }, { x: 3, h: 16 }, { x: 7, h: 12 }] },
+    { id: 'east-grass', kind: 'tuft', x: 492, y: 491, colour: '#778b42', width: 2, blades: [{ x: -5, h: 13 }, { x: 1, h: 19 }, { x: 6, h: 11 }] },
+    { id: 'corner-grass', kind: 'tuft', x: 520, y: 514, colour: '#839043', width: 2, blades: [{ x: -4, h: 12 }, { x: 3, h: 20 }, { x: 6, h: 17 }] },
+    { id: 'poster-grain', kind: 'grain', x: 0, y: 0, w: 538, h: 520, count: 2400, colour: '#452d38', alpha: 0.05 },
+  ];
 
   const changes = [
-    {
-      id: 'noon-sign-letter',
-      label: 'The sign lost a letter',
-      patch(target) {
-        swap(target, 'noon-sign', { text: 'RALL' })
-      },
-    },
-    {
-      id: 'noon-cloud-gone',
-      label: 'A big cloud blew away',
-      patch(target) {
-        drop(target, 'noon-cloud-b')
-      },
-    },
-    {
-      id: 'noon-gore',
-      label: 'A gore turned teal',
-      patch(target) {
-        swap(target, 'noon-balloon-main', { skin: ['#e0392b', '#2fb07a', '#fdf6e6'] })
-      },
-    },
-    {
-      id: 'noon-flags',
-      label: 'Two flags went missing',
-      patch(target) {
-        swap(target, 'noon-bunting', { skip: [7, 8] })
-      },
-    },
-    {
-      id: 'noon-marquee-stripes',
-      label: 'The marquee stripes turned gold',
-      patch(target) {
-        swap(target, 'noon-marquee', { skin: ['#2f6fa8', '#ffc93c'] })
-      },
-    },
-    {
-      id: 'noon-flag-colour',
-      label: 'The left flag turned gold',
-      patch(target) {
-        swap(target, 'noon-flag-a', { colour: '#ffc93c' })
-      },
-    },
-    {
-      id: 'noon-crowd',
-      label: 'A person left the crowd',
-      patch(target) {
-        drop(target, 'noon-person-d')
-      },
-    },
-  ]
+    { id: 'balloon-blue', label: 'The left balloon turns blue.', patch(plan) { byId(plan, 'lead-balloon').skin = ['#1555a5', '#257ec9', '#49c5db', '#b8f1f0']; } },
+    { id: 'flag-purple', label: 'The flag on the tall mast turns purple.', patch(plan) { byId(plan, 'course-flag').colour = '#67398d'; } },
+    { id: 'marquee-stripes', label: 'The marquee’s red stripes turn blue.', patch(plan) { byId(plan, 'marquee').skin = ['#fbefc2', '#285db0']; } },
+    { id: 'missing-pennants', label: 'Two pennants are missing from the bunting.', patch(plan) { byId(plan, 'rally-bunting').skip = [3, 4]; } },
+    { id: 'tree-orange', label: 'The tree’s leaves turn orange.', patch(plan) { byId(plan, 'orchard-tree').canopy = '#db6938'; } },
+    { id: 'sign-missing-y', label: 'The Y is missing from the RALLY sign.', patch(plan) { byId(plan, 'rally-sign').text = 'RALL'; } },
+    { id: 'spectator-gold', label: 'The front spectator’s blue coat and hat turn gold.', patch(plan) { Object.assign(byId(plan, 'front-spectator'), { coat: '#e99a19', hat: '#ffdc51' }); } },
+  ];
 
-  return { plan, changes }
+  return { plan, changes };
 }

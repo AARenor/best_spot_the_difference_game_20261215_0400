@@ -1,12 +1,8 @@
-// Balloon Rally — the entry point index.html loads. It builds the three fields once (a scene's plan
-// nudged by the seed, then every change measured off the plates), prints each field twice, and turns
-// a click, a key or a staged ?shot= into the state the next frame draws.
-
-import { BOARD, PANELS, PANEL, printAt } from './layout.js';
+import { BOARD, PANELS, PANEL, printAt, CHIPS, STATUS } from './layout.js';
 import { paintPlan } from './plan.js';
 import { measureChanges, changeAt } from './compare.js';
 import { seedJitter } from './rng.js';
-import { UI } from './theme.js';
+import { UI, TYPE, tracked, roundRect } from './theme.js';
 import { drawHud, hitHint } from './hud.js';
 import { drawRing, drawPop, drawHint, drawMiss, drawCursor, drawCaption, drawProbe } from './marks.js';
 import * as session from './session.js';
@@ -15,519 +11,307 @@ import * as dawn from './scenes/dawn.js';
 import * as noon from './scenes/noon.js';
 import * as night from './scenes/night.js';
 
-const SCENES = [dawn, noon, night];
-
-const canvas = document.getElementById('board');
-if (!canvas) throw new Error('main: no #board canvas');
+const canvas = document.querySelector('#board');
 const ctx = canvas.getContext('2d');
-if (!ctx) throw new Error('main: no 2d context on #board');
-const statusLine = document.getElementById('status');
-
+const status = document.querySelector('#status');
 const params = new URLSearchParams(location.search);
+const requestedShot = params.get('shot');
+const shot = ['start', 'play', 'end'].includes(requestedShot) ? requestedShot : null;
+const POP_TIME = 0.55;
+const MISS_TIME = 0.42;
 
-function intParam(name, fallback) {
-  const raw = params.get(name);
-  if (raw === null || raw.trim() === '') return fallback;
-  const value = Number(raw);
-  return Number.isFinite(value) ? Math.trunc(value) : fallback;
+function integerParam(name, fallback) {
+  const value = params.get(name);
+  const number = value?.trim() ? Number(value) : NaN;
+  return Number.isSafeInteger(number) ? number : fallback;
 }
 
-const seed = intParam('seed', 1) || 1;
-const shotParam = params.get('shot');
-const shot = shotParam === 'start' || shotParam === 'play' || shotParam === 'end' ? shotParam : null;
-const frozen = shot !== null;
-sound.mute(frozen || params.get('sound') === 'off');
+const seed = integerParam('seed', 1);
+const fields = [dawn, noon, night].map(({ title, kicker, build }) => {
+  const { plan, changes } = build();
+  return { title, kicker, ...measureChanges({ plan: seedJitter(plan, seed), changes }, title) };
+});
 
-// ---------------------------------------------------------------- the fields
+const patched = new WeakMap();
+const prints = new WeakMap();
+const drawErrors = new WeakSet();
+let run = session.newSession(fields);
+let clockAt = 0;
 
-// A plan's items are plain records of numbers, strings and arrays, so a copy that owns its own items
-// is what every patch is handed: nothing written into print two can reach back into print one.
-function copyPlan(plan) {
-  const copy = new Array(plan.length);
-  for (let i = 0; i < plan.length; i++) {
-    const item = plan[i];
-    if (!item || typeof item !== 'object') {
-      copy[i] = item;
-      continue;
-    }
-    const clone = {};
-    for (const key of Object.keys(item)) {
-      const value = item[key];
-      if (Array.isArray(value)) {
-        clone[key] = value.map((entry) => (entry && typeof entry === 'object' ? { ...entry } : entry));
-      } else if (value && typeof value === 'object') {
-        clone[key] = { ...value };
-      } else {
-        clone[key] = value;
-      }
-    }
-    copy[i] = clone;
+function patchedPlan(field = session.fieldOf(run)) {
+  let plan = patched.get(field);
+  if (!plan) {
+    plan = structuredClone(field.plan);
+    for (const change of field.changes) change.patch(plan);
+    patched.set(field, plan);
   }
-  return copy;
-}
-
-// buildField = scene.build() -> seedJitter -> measureChanges, once per scene at load.
-function buildField(scene) {
-  const built = scene.build();
-  const plan = seedJitter(built.plan, seed);
-  const measured = measureChanges({ plan, changes: built.changes }, scene.title);
-  return { title: scene.title, kicker: scene.kicker, changes: measured.changes, plan: measured.plan };
-}
-
-const fields = SCENES.map(buildField);
-
-// Print two is print one with every change patched: the plan a player compares against.
-const secondPrints = new Map();
-function patchedPlan(field) {
-  const cached = secondPrints.get(field);
-  if (cached) return cached;
-  const plan = copyPlan(field.plan);
-  for (const change of field.changes) change.patch(plan);
-  secondPrints.set(field, plan);
   return plan;
 }
 
-// ---------------------------------------------------------------- state
-
-let run = session.newSession(fields);
 const view = {
-  seconds: 0,
-  title: fields[0].title,
-  kicker: fields[0].kicker,
-  muted: sound.isMuted(),
   pointer: null,
-  print: -1,
-  pointing: { print: -1, x: 0, y: 0 },
-  probe: null,
-  missPoint: null,
-  lastMissAt: 0,
+  key: { print: 0, x: PANEL.w / 2, y: PANEL.h / 2, active: false },
+  miss: null,
+  hintHover: false,
+  muted: sound.isMuted(),
 };
 
-const probe = { print: 0, x: PANEL.w / 2, y: PANEL.h / 2 };
-const pops = [];
-let hintTarget = null;
-let now = 0;
-let last = 0;
-let lastTick = 0;
-let lostSounded = false;
-let announced = false;
-
-function fieldNow() {
-  return session.fieldOf(run);
-}
-
-function announce(text) {
-  if (statusLine) statusLine.textContent = text;
-}
-
-function announceRun() {
-  const field = fieldNow();
-  if (!field) return;
-  view.title = field.title;
-  view.kicker = field.kicker;
-  if (run.lost) {
-    announce('The field went dark. Press space to print another rally.');
-    return;
-  }
-  if (run.startedAt === 0) {
-    announce('Balloon Rally. Three fields printed twice. Press space to start.');
-    return;
-  }
-  if (run.won) {
-    announce('All changes found. Press space for another rally.');
-    return;
-  }
-  announce(
-    field.title + ': ' + session.remaining(run) + ' changes left, ' + Math.ceil(run.timeLeft) + ' seconds in the field.',
-  );
-}
-
-function startRun() {
-  if (run.startedAt !== 0) return;
-  run.startedAt = Math.max(0.001, now);
-  announceRun();
-}
-
-function restart() {
-  run = session.newSession(fields);
-  secondPrints.clear();
-  hintTarget = null;
-  pops.length = 0;
-  lostSounded = false;
-  lastTick = 0;
-  probe.print = 0;
-  probe.x = PANEL.w / 2;
-  probe.y = PANEL.h / 2;
-  view.pointer = null;
-  view.print = -1;
-  view.pointing = { print: -1, x: 0, y: 0 };
-  view.probe = null;
-  view.missPoint = null;
-  canvas.style.cursor = 'default';
-  announceRun();
-}
-
-// ---------------------------------------------------------------- play
-
-function spendAHint() {
-  if (run.won || run.lost) return;
-  if (run.startedAt === 0) startRun();
-  const change = session.spendHint(run, now);
-  if (change === null) return;
-  hintTarget = change;
-  sound.playHint();
-  if (run.timeLeft <= 0) {
-    run.lost = true;
-    if (!lostSounded) {
-      lostSounded = true;
-      sound.playLost();
-    }
-  }
-  announceRun();
-}
-
-function recordHit(change) {
-  session.recordFind(run, change, now);
-  pops.push({ change, at: now });
-  sound.playFind(change.number);
-  if (session.remaining(run) === 0) {
-    const settled = session.settleField(run, now);
-    if (settled === 'advanced') {
-      hintTarget = null;
-      pops.length = 0;
-      lastTick = 0;
-      view.probe = null;
-      sound.playFieldEnd();
-    } else if (settled === 'won') {
-      sound.playWin();
-    }
-  }
-  announceRun();
-}
-
-function recordWrong(boardX, boardY) {
-  session.recordMiss(run, now);
-  view.missPoint = { x: boardX, y: boardY };
-  view.lastMissAt = now;
-  sound.playMiss();
-  if (run.timeLeft <= 0) {
-    run.lost = true;
-    if (!lostSounded) {
-      lostSounded = true;
-      sound.playLost();
-    }
-  }
-  announceRun();
-}
-
-function searchAt(print, localX, localY) {
-  if (run.won || run.lost) {
-    restart();
-    return;
-  }
-  if (run.startedAt === 0) startRun();
-  const field = fieldNow();
-  if (!field) return;
-  const hit = changeAt(field, localX, localY);
-  if (hit === null) {
-    recordWrong(PANELS[print].x + localX, PANELS[print].y + localY);
-    return;
-  }
-  if (run.found.has(run.index + ':' + hit.id)) return;
-  recordHit(hit);
-}
-
-// ---------------------------------------------------------------- pointer
-
-function boardPointOf(event) {
-  const rect = canvas.getBoundingClientRect();
-  const sx = rect.width === 0 ? 1 : BOARD.w / rect.width;
-  const sy = rect.height === 0 ? 1 : BOARD.h / rect.height;
-  return { x: (event.clientX - rect.left) * sx, y: (event.clientY - rect.top) * sy };
-}
-
-canvas.addEventListener('pointermove', (event) => {
-  const point = boardPointOf(event);
-  const print = printAt(point.x, point.y);
-  view.print = print;
-  if (print < 0) {
-    view.pointer = null;
-    view.pointing = { print: -1, x: 0, y: 0 };
-    canvas.style.cursor = hitHint(point.x, point.y) ? 'pointer' : 'default';
-    return;
-  }
-  view.pointer = { x: point.x - PANELS[print].x, y: point.y - PANELS[print].y };
-  view.pointing = { print, x: view.pointer.x, y: view.pointer.y };
-  canvas.style.cursor = 'none';
-});
-
-canvas.addEventListener('pointerleave', () => {
-  view.pointer = null;
-  view.print = -1;
-  view.pointing = { print: -1, x: 0, y: 0 };
-  canvas.style.cursor = 'default';
-});
-
-canvas.addEventListener('pointerdown', (event) => {
-  if (event.button !== 0) return;
-  const point = boardPointOf(event);
-  if (hitHint(point.x, point.y)) {
-    spendAHint();
-    return;
-  }
-  const print = printAt(point.x, point.y);
-  if (print < 0) {
-    if (run.won || run.lost) restart();
-    else if (run.startedAt === 0) startRun();
-    return;
-  }
-  searchAt(print, point.x - PANELS[print].x, point.y - PANELS[print].y);
-});
-
-// ---------------------------------------------------------------- keyboard
-
-function probePosition() {
-  return { print: probe.print, x: probe.x, y: probe.y };
-}
-
-// The probe walks 12 px a press, 3 px with shift, and steps across the gutter between the prints.
-function walkProbe(key, fast) {
-  const step = fast ? 3 : 12;
-  if (key === 'ArrowLeft') {
-    if (probe.x - step < 0 && probe.print === 1) {
-      probe.print = 0;
-      probe.x = PANEL.w;
-    } else {
-      probe.x = Math.max(0, probe.x - step);
-    }
-  } else if (key === 'ArrowRight') {
-    if (probe.x + step > PANEL.w && probe.print === 0) {
-      probe.print = 1;
-      probe.x = 0;
-    } else {
-      probe.x = Math.min(PANEL.w, probe.x + step);
-    }
-  } else if (key === 'ArrowUp') {
-    probe.y = Math.max(0, probe.y - step);
-  } else if (key === 'ArrowDown') {
-    probe.y = Math.min(PANEL.h, probe.y + step);
-  }
-  view.probe = probePosition();
-  return view.probe;
-}
-
-window.addEventListener('keydown', (event) => {
-  if (event.altKey || event.ctrlKey || event.metaKey) return;
-  const key = event.key;
-
-  if (key === 'h' || key === 'H') {
-    event.preventDefault();
-    if (!event.repeat) spendAHint();
-    return;
-  }
-  if (key === 'r' || key === 'R') {
-    event.preventDefault();
-    if (!event.repeat) restart();
-    return;
-  }
-  if (key === 'm' || key === 'M') {
-    event.preventDefault();
-    if (!event.repeat) view.muted = sound.toggle();
-    return;
-  }
-  if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown') {
-    event.preventDefault();
-    walkProbe(key, event.shiftKey);
-    return;
-  }
-  if (key === ' ' || key === 'Spacebar' || key === 'Enter') {
-    event.preventDefault();
-    if (event.repeat) return;
-    if (run.won || run.lost) {
-      restart();
-      return;
-    }
-    if (run.startedAt === 0) {
-      startRun();
-      return;
-    }
-    if (view.probe === null) return;
-    searchAt(view.probe.print, view.probe.x, view.probe.y);
-  }
-});
-
-// ---------------------------------------------------------------- staging
-
-// `?shot=` poses one frame and freezes the clock on 2.5 s, so a screenshot is the same image on every
-// run; a played run follows the browser's clock so the hint and the ring move.
-function stageFromQuery() {
-  const fieldNumber = intParam('field', 1) || 1;
-  const index = Math.max(0, Math.min(fields.length - 1, fieldNumber - 1));
-  const field = fields[index];
-  const changes = field.changes;
-
+function pose() {
   if (shot === 'play') {
-    const wanted = Math.max(0, Math.min(changes.length, intParam('found', 3)));
-    session.stage(run, index, changes.slice(0, wanted).map((change) => change.id));
-    run.startedAt = -30;
-    run.timeLeft = index === 0 ? 31 : 24;
-    run.streak = wanted;
-    run.bestStreak = wanted;
-    run.lastFind = wanted > 0 ? changes[wanted - 1] : null;
-    run.lastFindAt = -1;
-    if (intParam('hint', 0) > 0 && wanted < changes.length) {
-      hintTarget = changes[wanted];
-      run.hintsLeft = Math.max(0, run.hintsLeft - 1);
-      run.hintsUsed += 1;
-      run.hintAt = 2.2;
-      run.hintUntil = 2.2 + 3.6;
-    }
-  } else if (shot === 'start') {
-    session.stage(run, 0, []);
-    run.startedAt = 0;
+    const index = Math.max(0, Math.min(fields.length - 1, integerParam('field', 1) - 1));
+    const field = fields[index];
+    const count = Math.max(0, Math.min(field.changes.length, integerParam('found', 0)));
+    session.stage(run, index, field.changes.slice(0, count).map(({ id }) => id));
+    run.startedAt = 1;
+    if (params.get('hint') === '1') session.spendHint(run, 2.5);
+    run.timeLeft = index === 1 ? 24 : 31;
+    if (count === field.changes.length) run.fieldDoneAt = 2.5;
   } else if (shot === 'end') {
-    const lastIndex = fields.length - 1;
-    const lastChanges = fields[lastIndex].changes;
-    session.stage(run, lastIndex, lastChanges.map((change) => change.id));
-    run.won = true;
-    run.startedAt = -80;
+    const index = fields.length - 1;
+    session.stage(run, index, fields[index].changes.map(({ id }) => id));
+    run.startedAt = 1;
     run.timeLeft = 19;
-    run.streak = lastChanges.length;
-    run.bestStreak = lastChanges.length;
-    run.lastFind = lastChanges[lastChanges.length - 1] || null;
-    run.lastFindAt = -1;
-    run.hintsLeft = 0;
-    run.hintsUsed = 2;
-  }
-
-  const staged = fieldNow();
-  if (staged) {
-    view.title = staged.title;
-    view.kicker = staged.kicker;
+    session.settleField(run, 2.5);
   }
 }
 
-// ---------------------------------------------------------------- the frame
-
-function step(dt, seconds) {
-  if (frozen) return;
-  if (run.won || run.lost) return;
-  if (run.startedAt === 0) return;
-  const state = session.tick(run, dt);
-  if (state === 'lost') {
-    if (!lostSounded) {
-      lostSounded = true;
-      sound.playLost();
+function guarded(draw, ...args) {
+  ctx.save();
+  try {
+    draw(ctx, ...args);
+  } catch (error) {
+    if (!drawErrors.has(draw)) {
+      drawErrors.add(draw);
+      console.error(`Could not draw ${draw.name}`, error);
     }
-    announceRun();
+  } finally {
+    ctx.restore();
+  }
+}
+
+function printImage(plan) {
+  let image = prints.get(plan);
+  if (!image) {
+    image = document.createElement('canvas');
+    image.width = PANEL.w;
+    image.height = PANEL.h;
+    paintPlan(image.getContext('2d'), plan);
+    prints.set(plan, image);
+  }
+  return image;
+}
+
+function drawPrint(ctx, field, print) {
+  const { x, y } = PANELS[print];
+  const plan = print === 0 ? field.plan : patchedPlan(field);
+  ctx.drawImage(printImage(plan), x, y);
+}
+
+function drawMissOnPrint(ctx, point, age) {
+  const { x, y } = PANELS[point.print];
+  ctx.beginPath();
+  ctx.rect(x, y, PANEL.w, PANEL.h);
+  ctx.clip();
+  drawMiss(ctx, point, age);
+}
+
+function render(seconds) {
+  const field = session.fieldOf(run);
+  guarded(drawHud, run, view, seconds);
+  const age = run.lastFind ? seconds - run.lastFindAt : 9;
+  const hint = run.hintAt && seconds < run.hintUntil && !run.lost;
+  for (let print = 0; print < PANELS.length; print++) {
+    guarded(drawPrint, field, print);
+    for (const change of field.changes) {
+      if (!run.found.has(`${run.index}:${change.id}`)) continue;
+      const latest = change === run.lastFind;
+      guarded(drawRing, change, print, { age: latest ? age : 9 });
+      if (latest && age < POP_TIME) guarded(drawPop, change, print, age);
+    }
+    if (hint) guarded(drawHint, run.hintAt, print, seconds);
+    guarded(drawCaption, PANELS[print].x + PANEL.w / 2, 78, print === 0 ? 'PRINT ONE' : 'PRINT TWO', { bg: UI.panel });
+  }
+  if (view.miss && seconds - view.miss.at < MISS_TIME) {
+    guarded(drawMissOnPrint, view.miss, seconds - view.miss.at);
+  }
+  if (playing() && view.key.active) guarded(drawProbe, view.key);
+  else if (view.pointer) guarded(drawCursor, view.pointer, view.pointer.print);
+}
+
+function playing() {
+  return run.startedAt !== 0 && !run.won && !run.lost;
+}
+
+function updateClock(seconds) {
+  if (!playing()) return;
+  if (run.fieldDoneAt !== null && seconds - run.fieldDoneAt >= POP_TIME) {
+    const outcome = session.settleField(run, seconds);
+    clockAt = seconds;
+    view.miss = null;
+    if (outcome === 'advanced') sound.playFieldEnd();
+    else if (outcome === 'won') sound.playWin();
     return;
   }
-  if (run.timeLeft <= 10 && seconds - lastTick > 1) {
-    lastTick = seconds;
-    sound.playTick(Math.ceil(run.timeLeft));
-  }
-  if (session.remaining(run) === 0) {
-    const settled = session.settleField(run, seconds);
-    if (settled === 'advanced') {
-      hintTarget = null;
-      pops.length = 0;
-      lastTick = 0;
-      view.probe = null;
-      sound.playFieldEnd();
-      announceRun();
-    } else if (settled === 'won') {
-      sound.playWin();
-      announceRun();
-    }
+  const before = Math.ceil(run.timeLeft);
+  const dt = Math.max(0, seconds - clockAt);
+  clockAt = Math.max(seconds, clockAt);
+  if (session.tick(run, dt) === 'lost') sound.playLost();
+  else {
+    const second = Math.ceil(run.timeLeft);
+    if (second < 12 && second < before) sound.playTick(second);
   }
 }
 
-function drawPrint(index, source, changes, seconds) {
-  const panel = PANELS[index];
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(panel.x, panel.y, PANEL.w, PANEL.h);
-  ctx.clip();
-  ctx.save();
-  ctx.translate(panel.x, panel.y);
-  paintPlan(ctx, source);
-  ctx.restore();
-
-  for (const change of changes) {
-    if (!run.found.has(run.index + ':' + change.id)) continue;
-    const fresh = run.lastFind !== null && run.lastFind.id === change.id;
-    const age = fresh ? Math.max(0.05, seconds - run.lastFindAt) : 9;
-    drawRing(ctx, change, index, { age });
+function announce() {
+  if (!status) return;
+  let message;
+  if (run.won) message = `All ${session.totalFound(run)} changes found. Press Space to play again.`;
+  else if (run.lost) message = 'The field went dark. Press Space to try again.';
+  else if (!run.startedAt) message = 'Balloon Rally. Press Space to start.';
+  else {
+    const field = session.fieldOf(run);
+    message = `${field.title}. ${session.remaining(run)} changes left. ${run.hintsLeft} hints left.`;
+    if (run.lastMiss && run.streak === 0) message += ` ${run.misses} ${run.misses === 1 ? 'miss' : 'misses'}.`;
+    else if (run.lastFind) message += ` Found: ${run.lastFind.label}.`;
   }
-  if (hintTarget && seconds < run.hintUntil) drawHint(ctx, hintTarget, index, seconds - run.hintAt);
-  ctx.restore();
-
-  drawCaption(ctx, panel.x + PANEL.w / 2, panel.y - 13, index === 0 ? 'PRINT ONE' : 'PRINT TWO', {
-    bg: UI.panel,
-    size: 9,
-    spacing: 1.8,
-    height: 15,
-  });
+  if (status.textContent !== message) status.textContent = message;
 }
 
-function drawPops(seconds) {
-  const alive = [];
-  for (const pop of pops) {
-    const t = seconds - pop.at;
-    if (t > 0.55) continue;
-    for (let print = 0; print < PANELS.length; print++) drawPop(ctx, pop.change, print, Math.max(0, t));
-    alive.push(pop);
-  }
-  pops.length = 0;
-  for (const pop of alive) pops.push(pop);
+function frame(now) {
+  const seconds = shot === null ? now / 1000 : 2.5;
+  if (shot === null) updateClock(seconds);
+  render(seconds);
+  announce();
+  window.__frameReady = true;
+  if (shot === null) requestAnimationFrame(frame);
 }
 
-function draw(seconds) {
-  const field = fieldNow();
-  drawHud(ctx, run, view, seconds);
-  drawPrint(0, field.plan, field.changes, seconds);
-  drawPrint(1, patchedPlan(field), field.changes, seconds);
-  drawPops(seconds);
-  if (view.missPoint !== null) {
-    const age = seconds - view.lastMissAt;
-    if (age <= 0.42) drawMiss(ctx, view.missPoint, Math.max(0, age));
-    else view.missPoint = null;
-  }
-  if (view.probe !== null && !run.won && !run.lost) drawProbe(ctx, view.probe);
-  if (!frozen && view.pointer !== null && view.print >= 0) drawCursor(ctx, view.pointer, view.print);
+function restart(seconds) {
+  run = session.newSession(fields);
+  run.startedAt = seconds || Number.EPSILON;
+  clockAt = seconds;
+  view.miss = null;
+  Object.assign(view.key, { print: 0, x: PANEL.w / 2, y: PANEL.h / 2, active: false });
 }
 
-function frame(stamp) {
-  const seconds = shot === null ? stamp / 1000 : 2.5;
-  const dt = last === 0 ? 0 : Math.min(0.05, Math.max(0, seconds - last));
-  last = seconds;
-  now = seconds;
-  view.seconds = seconds;
-  step(dt, seconds);
-  draw(seconds);
-  if (!announced) {
-    announced = true;
-    announceRun();
-    window.__frameReady = true;
+function search(point, seconds) {
+  if (!playing() || run.fieldDoneAt !== null) return;
+  const change = changeAt(session.fieldOf(run), point.x, point.y);
+  if (change) {
+    if (run.found.has(`${run.index}:${change.id}`)) return;
+    session.recordFind(run, change, seconds);
+    sound.playFind(change.number);
+  } else {
+    const { x, y } = PANELS[point.print];
+    view.miss = { x: x + point.x, y: y + point.y, print: point.print, at: seconds };
+    session.recordMiss(run, seconds);
+    sound.playMiss();
+    updateClock(seconds);
   }
-  requestAnimationFrame(frame);
 }
 
-stageFromQuery();
-view.muted = sound.isMuted();
+function hint(seconds) {
+  if (!playing() || !session.spendHint(run, seconds)) return;
+  sound.playHint();
+  updateClock(seconds);
+}
 
-window.__rally = {
-  get run() {
-    return run;
-  },
-  fields,
-  get session() {
-    return run;
-  },
-  get patchedPlan() {
-    return fieldNow() ? patchedPlan(fieldNow()) : null;
-  },
-  view,
-};
+function eventPoint(event) {
+  const bounds = canvas.getBoundingClientRect();
+  return {
+    x: (event.clientX - bounds.left) * BOARD.w / bounds.width,
+    y: (event.clientY - bounds.top) * BOARD.h / bounds.height,
+  };
+}
 
+function localPoint({ x, y }) {
+  const panel = printAt(x, y);
+  if (panel == null || panel === false || panel === -1) return null;
+  const print = x >= PANELS[1].x ? 1 : 0;
+  return { print, x: x - PANELS[print].x, y: y - PANELS[print].y };
+}
+
+function onRibbon({ x, y }) {
+  return x >= CHIPS.x && x < CHIPS.x + CHIPS.w && y >= CHIPS.y && y < STATUS.y + STATUS.h;
+}
+
+function pointerMove(event) {
+  const point = eventPoint(event);
+  view.pointer = localPoint(point);
+  view.hintHover = hitHint(point.x, point.y);
+  view.key.active = false;
+  canvas.style.cursor = view.pointer ? 'none' : view.hintHover || (!playing() && onRibbon(point)) ? 'pointer' : '';
+}
+
+function pointerLeave() {
+  view.pointer = null;
+  view.hintHover = false;
+  canvas.style.cursor = '';
+}
+
+function pointerDown(event) {
+  if (event.button !== 0) return;
+  const point = eventPoint(event);
+  const seconds = performance.now() / 1000;
+  const wasPlaying = playing();
+  updateClock(seconds);
+  if (!playing()) {
+    if (!wasPlaying && onRibbon(point)) restart(seconds);
+    return;
+  }
+  if (hitHint(point.x, point.y)) hint(seconds);
+  else {
+    const local = localPoint(point);
+    if (local) search(local, seconds);
+  }
+}
+
+function walk(key, step) {
+  const probe = view.key;
+  if (!probe.active && view.pointer) Object.assign(probe, view.pointer);
+  probe.active = true;
+  if (key === 'arrowup') probe.y -= step;
+  if (key === 'arrowdown') probe.y += step;
+  if (key === 'arrowleft') probe.x -= step;
+  if (key === 'arrowright') probe.x += step;
+  if (probe.x < 0 && probe.print > 0) {
+    probe.x += PANEL.w;
+    probe.print--;
+  } else if (probe.x >= PANEL.w && probe.print < PANELS.length - 1) {
+    probe.x -= PANEL.w;
+    probe.print++;
+  }
+  probe.x = Math.max(0, Math.min(PANEL.w - 1, probe.x));
+  probe.y = Math.max(0, Math.min(PANEL.h - 1, probe.y));
+}
+
+function keyDown(event) {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const key = event.key.toLowerCase();
+  const arrow = key === 'arrowleft' || key === 'arrowright' || key === 'arrowup' || key === 'arrowdown';
+  const submit = key === ' ' || key === 'enter';
+  if (!arrow && !submit && key !== 'h' && key !== 'r' && key !== 'm') return;
+  event.preventDefault();
+  if (event.repeat && !arrow) return;
+  const seconds = performance.now() / 1000;
+  updateClock(seconds);
+  if (key === 'm') view.muted = sound.toggle();
+  else if (key === 'r') restart(seconds);
+  else if (key === 'h') hint(seconds);
+  else if (arrow) walk(key, event.shiftKey ? 3 : 12);
+  else if (!playing()) restart(seconds);
+  else {
+    view.key.active = true;
+    search(view.key, seconds);
+  }
+}
+
+pose();
+window.__rally = { get run() { return run; }, fields, session, patchedPlan, view };
+if (shot === null) {
+  canvas.addEventListener('pointermove', pointerMove);
+  canvas.addEventListener('pointerleave', pointerLeave);
+  canvas.addEventListener('pointerdown', pointerDown);
+  window.addEventListener('keydown', keyDown);
+}
 requestAnimationFrame(frame);
