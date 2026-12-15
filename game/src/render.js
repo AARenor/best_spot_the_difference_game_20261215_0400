@@ -97,11 +97,11 @@ function mark(ctx, shift) {
   ctx.lineJoin = 'round';
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, Math.min(14, w / 3, h / 3));
-  ctx.lineWidth = 8;
+  ctx.lineWidth = 9;
   ctx.strokeStyle = INK;
   ctx.stroke();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = PRINT.gold;
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = PRINT.white;
   ctx.stroke();
   ctx.restore();
   ctx.fillStyle = INK;
