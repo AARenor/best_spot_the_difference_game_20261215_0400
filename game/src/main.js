@@ -478,7 +478,7 @@ function draw(seconds) {
   for (let print = 0; print < PANELS.length; print++) drawMarksFor(print, seconds);
   drawPops(seconds);
   for (let print = 0; print < PANELS.length; print++) {
-    drawCaption(ctx, PANELS[print].x + PANEL.w / 2, PANELS[print].y - 12, print === 0 ? 'PRINT ONE' : 'PRINT TWO', {
+    drawCaption(ctx, PANELS[print].x + PANEL.w / 2, PANELS[print].y - 13, print === 0 ? 'PRINT ONE' : 'PRINT TWO', {
       bg: UI.panel,
       size: 9,
       spacing: 1.8,

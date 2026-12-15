@@ -140,7 +140,7 @@ export function spendHint(session, seconds) {
   session.hintsLeft -= 1;
   session.hintsUsed += 1;
   session.timeLeft = Math.max(0, session.timeLeft - CLOCK.hintCost);
-  session.hintAt = target; // the change now ringing on both prints
+  session.hintAt = seconds; // the ring starts now and holds for HINT_HOLD
   session.hintUntil = seconds + HINT_HOLD;
   return target;
 }
@@ -172,7 +172,6 @@ export function settleField(session, seconds) {
   session.hintsUsed = 0;
   session.hintAt = 0;
   session.hintUntil = 0;
-  session.fieldDoneAt = 0;
   session.lastFind = null;
   session.lastMiss = null;
   return 'advanced';

@@ -60,7 +60,7 @@ export function build() {
     { id: 'night-star-e', kind: 'star', x: 500, y: 196, r: 9, colour: '#fdf6e6' },
     { id: 'night-star-f', kind: 'star', x: 26, y: 182, r: 7, colour: '#fdf6e6' },
     { id: 'night-star-g', kind: 'star', x: 386, y: 232, r: 8, colour: '#fdf6e6' },
-    { id: 'night-bird', kind: 'bird', x: 176, y: 186, size: 20, colour: '#0c1024' },
+    { id: 'night-bird', kind: 'bird', x: 176, y: 186, size: 26, colour: '#0c1024' },
     {
       id: 'night-ridge',
       kind: 'band',
@@ -121,11 +121,11 @@ export function build() {
     {
       id: 'night-fence',
       kind: 'fence',
-      x: 14,
-      y: 392,
-      w: 510,
-      h: 44,
-      posts: 10,
+      x: 70,
+      y: 424,
+      w: 222,
+      h: 42,
+      posts: 6,
       colour: '#4a3222',
     },
     { id: 'night-shadow-tent', kind: 'shadow', x: 148, y: 486, rx: 92, ry: 12, alpha: 0.3 },
@@ -258,10 +258,10 @@ export function build() {
       },
     },
     {
-      id: 'night-bird-gone',
-      label: 'The bird flew off',
+      id: 'night-star-grew',
+      label: 'A star grew bigger',
       patch(target) {
-        drop(target, 'night-bird')
+        swap(target, 'night-star-a', { r: 21 })
       },
     },
     {
