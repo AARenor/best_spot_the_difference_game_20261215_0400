@@ -17,6 +17,8 @@ const status = document.querySelector('#status');
 const params = new URLSearchParams(location.search);
 const requestedShot = params.get('shot');
 const shot = ['start', 'play', 'end'].includes(requestedShot) ? requestedShot : null;
+const SHOT_TIME = 2.5;
+const FIELD_CLEAR_TIME = 1.6;
 const POP_TIME = 0.55;
 const MISS_TIME = 0.42;
 
@@ -63,19 +65,19 @@ function pose() {
     const count = Math.max(0, Math.min(field.changes.length, integerParam('found', 0)));
     session.stage(run, index, field.changes.slice(0, count).map(({ id }) => id));
     run.startedAt = 1;
-    if (params.get('hint') === '1') session.spendHint(run, 2.5);
+    if (params.get('hint') === '1') session.spendHint(run, SHOT_TIME);
     run.timeLeft = index === 1 ? 24 : 31;
-    if (count === field.changes.length) run.fieldDoneAt = 2.5;
+    if (count === field.changes.length) run.fieldDoneAt = SHOT_TIME;
   } else if (shot === 'end') {
     const index = fields.length - 1;
     session.stage(run, index, fields[index].changes.map(({ id }) => id));
     run.startedAt = 1;
     run.timeLeft = 19;
-    session.settleField(run, 2.5);
+    session.settleField(run, SHOT_TIME);
   }
 }
 
-function guarded(draw, ...args) {
+function guard(draw, ...args) {
   ctx.save();
   try {
     draw(ctx, ...args);
@@ -115,36 +117,61 @@ function drawMissOnPrint(ctx, point, age) {
   drawMiss(ctx, point, age);
 }
 
+function clearMessage(field) {
+  return `FIELD CLEARED · ${field.title.toUpperCase()} · ${session.totalFound(run)} FOUND TOTAL`;
+}
+
+function drawFieldCleared(ctx, field) {
+  // Use the empty end of the chip row so the last-find line stays visible.
+  const width = 400;
+  const x = CHIPS.x + CHIPS.w - width;
+  roundRect(ctx, x, CHIPS.y, width, CHIPS.h, 6);
+  ctx.fillStyle = UI.gold;
+  ctx.fill();
+  ctx.textBaseline = 'middle';
+  tracked(ctx, clearMessage(field), x + width / 2, CHIPS.y + CHIPS.h / 2, {
+    align: 'center', size: 12, spacing: 0.7, font: TYPE.mono,
+  });
+}
+
 function render(seconds) {
   const field = session.fieldOf(run);
-  guarded(drawHud, run, view, seconds);
+  guard(drawHud, run, view, seconds);
+  if (clearing()) guard(drawFieldCleared, field);
   const age = run.lastFind ? seconds - run.lastFindAt : 9;
   const hint = run.hintAt && seconds < run.hintUntil && !run.lost;
   for (let print = 0; print < PANELS.length; print++) {
-    guarded(drawPrint, field, print);
+    guard(drawPrint, field, print);
     for (const change of field.changes) {
       if (!run.found.has(`${run.index}:${change.id}`)) continue;
       const latest = change === run.lastFind;
-      guarded(drawRing, change, print, { age: latest ? age : 9 });
-      if (latest && age < POP_TIME) guarded(drawPop, change, print, age);
+      guard(drawRing, change, print, { age: latest ? age : 9 });
+      if (latest && age < POP_TIME) guard(drawPop, change, print, age);
     }
-    if (hint) guarded(drawHint, run.hintAt, print, seconds);
-    guarded(drawCaption, PANELS[print].x + PANEL.w / 2, 78, print === 0 ? 'PRINT ONE' : 'PRINT TWO', { bg: UI.panel });
+    if (hint) guard(drawHint, run.hintAt, print, seconds);
+    guard(drawCaption, PANELS[print].x + PANEL.w / 2, 78, print === 0 ? 'PRINT ONE' : 'PRINT TWO', { bg: UI.panel });
   }
   if (view.miss && seconds - view.miss.at < MISS_TIME) {
-    guarded(drawMissOnPrint, view.miss, seconds - view.miss.at);
+    guard(drawMissOnPrint, view.miss, seconds - view.miss.at);
   }
-  if (playing() && view.key.active) guarded(drawProbe, view.key);
-  else if (view.pointer) guarded(drawCursor, view.pointer, view.pointer.print);
+  if (playing() && view.key.active) guard(drawProbe, view.key);
+  else if (view.pointer) {
+    for (let print = 0; print < PANELS.length; print++) guard(drawCursor, view.pointer, print);
+  }
 }
 
 function playing() {
   return run.startedAt !== 0 && !run.won && !run.lost;
 }
 
+function clearing() {
+  return playing() && run.fieldDoneAt !== null;
+}
+
 function updateClock(seconds) {
   if (!playing()) return;
-  if (run.fieldDoneAt !== null && seconds - run.fieldDoneAt >= POP_TIME) {
+  if (run.fieldDoneAt !== null) {
+    if (seconds - run.fieldDoneAt < FIELD_CLEAR_TIME) return;
     const outcome = session.settleField(run, seconds);
     clockAt = seconds;
     view.miss = null;
@@ -170,15 +197,18 @@ function announce() {
   else if (!run.startedAt) message = 'Balloon Rally. Press Space to start.';
   else {
     const field = session.fieldOf(run);
-    message = `${field.title}. ${session.remaining(run)} changes left. ${run.hintsLeft} hints left.`;
-    if (run.lastMiss && run.streak === 0) message += ` ${run.misses} ${run.misses === 1 ? 'miss' : 'misses'}.`;
-    else if (run.lastFind) message += ` Found: ${run.lastFind.label}.`;
+    message = clearing() ? `${clearMessage(field)}. ` : `${field.title}. ${session.remaining(run)} changes left. ${run.hintsLeft} hints left. `;
+    if (run.lastMiss && run.streak === 0) message += `${run.misses} ${run.misses === 1 ? 'miss' : 'misses'}.`;
+    else if (run.lastFind) {
+      message += `${run.lastFind.label.toUpperCase()} · +${session.CLOCK.findBonus}s · STREAK ${run.streak}`;
+    }
+    message = message.trimEnd();
   }
   if (status.textContent !== message) status.textContent = message;
 }
 
 function frame(now) {
-  const seconds = shot === null ? now / 1000 : 2.5;
+  const seconds = shot === null ? now / 1000 : SHOT_TIME;
   if (shot === null) updateClock(seconds);
   render(seconds);
   announce();
@@ -211,7 +241,7 @@ function search(point, seconds) {
 }
 
 function hint(seconds) {
-  if (!playing() || !session.spendHint(run, seconds)) return;
+  if (!playing() || run.fieldDoneAt !== null || !session.spendHint(run, seconds)) return;
   sound.playHint();
   updateClock(seconds);
 }
@@ -225,9 +255,8 @@ function eventPoint(event) {
 }
 
 function localPoint({ x, y }) {
-  const panel = printAt(x, y);
-  if (panel == null || panel === false || panel === -1) return null;
-  const print = x >= PANELS[1].x ? 1 : 0;
+  const print = printAt(x, y);
+  if (print === -1) return null;
   return { print, x: x - PANELS[print].x, y: y - PANELS[print].y };
 }
 
@@ -290,9 +319,13 @@ function keyDown(event) {
   const key = event.key.toLowerCase();
   const arrow = key === 'arrowleft' || key === 'arrowright' || key === 'arrowup' || key === 'arrowdown';
   const submit = key === ' ' || key === 'enter';
-  if (!arrow && !submit && key !== 'h' && key !== 'r' && key !== 'm') return;
+  if (!arrow && !submit && key !== 'escape' && key !== 'h' && key !== 'r' && key !== 'm') return;
   event.preventDefault();
   if (event.repeat && !arrow) return;
+  if (key === 'escape') {
+    view.key.active = false;
+    return;
+  }
   const seconds = performance.now() / 1000;
   updateClock(seconds);
   if (key === 'm') view.muted = sound.toggle();
