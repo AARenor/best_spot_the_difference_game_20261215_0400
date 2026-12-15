@@ -3,19 +3,38 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Baker's Dozen · a spot-the-difference morning</title>
-  <link rel="icon" href="./icon.png">
+  <title>Baker's Dozen</title>
   <style>
-    html, body { margin: 0; height: 100%; background: #241a12; overflow: hidden; }
-    body { display: grid; place-items: center; font-family: "DejaVu Sans", Verdana, sans-serif; }
-    #board { width: min(100vw, 156.1vh); height: auto; aspect-ratio: 1280 / 820; cursor: crosshair; touch-action: none; display: block; box-shadow: 0 0 0 3px #2b2118, 0 18px 60px #0008; }
-    #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    html, body { height: 100%; margin: 0; overflow: hidden; background: #271f1a; }
+    body { display: grid; place-items: center; }
+    canvas {
+      display: block;
+      width: min(1280px, 100vw, 156.09756vh);
+      width: min(1280px, 100vw, 156.09756dvh);
+      height: auto;
+      aspect-ratio: 1280 / 820;
+      cursor: crosshair;
+      touch-action: manipulation;
+    }
+    canvas:focus-visible { outline: 3px solid #914b36; outline-offset: -3px; }
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
   </style>
 </head>
 <body>
   <canvas id="board" width="1280" height="820" tabindex="0"
-    aria-label="Baker's Dozen. Two printings of a bakery room side by side. Click either printing to circle a shift, or use the arrow keys to move the lens and Enter to mark. H for a hint, R to restart, M to mute."></canvas>
-  <div id="status" role="status" aria-live="polite"></div>
+    aria-label="Baker's Dozen, a spot-the-difference puzzle. Use the arrow keys to aim and Enter or Space to mark a shift.">
+    Baker's Dozen requires a browser with canvas support.
+  </canvas>
+  <div id="status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

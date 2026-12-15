@@ -1,78 +1,60 @@
-// Room three, the front window at opening. Twelve differences: the last step hides shifts in the
-// room's own fittings as well as its objects, so the hunt has to change gear rather than speed up.
-import { PROPS } from '../props.js';
-import { shell, shelfBoard, counterSlab, rug } from '../furnish.js';
+import { printProps } from '../board.js';
+import { SUNLIT } from '../config.js';
+import { bakeryShell, cabinet, ledge, runner, shadow } from '../furnish.js';
+import { disc, poly, rect, strokeLine } from '../paint.js';
+import { hang, rest } from '../props.js';
 
-export function backdrop(ctx, K) {
-  shell(ctx, K, { horizon: 276, dadoBottom: 448, dadoCols: 8, dadoRows: 3, boards: 4 });
-  counterSlab(ctx, K, 8, 448, 380, 628);
-  shelfBoard(ctx, K, 412, 258, 206);
-  rug(ctx, K, 420, 500, 190, 66, 1);
+const shelf = 354;
+const counter = 476;
+const props = [
+  hang('picture', 32, 24, 1),
+  hang('bell', 123, 55, 1, 2),
+  hang('sign', 48, 147, 1),
+  hang('casement', 214, 47, 1, 2),
+  hang('lamp', 426, 0, 1, 2),
+  hang('clock', 532, 47, 1, 2),
+  hang('slate', 463, 139, 1, 2),
+  hang('tag', 112, 249, 1),
+  rest('jar', 199, shelf, 1, 2),
+  rest('cloche', 280, shelf, 1, 2),
+  rest('cup', 395, shelf, 1, 2),
+  rest('bag', 504, shelf, 1, 2),
+  rest('loafboard', 203, counter, 1, 2),
+  rest('till', 371, counter, 1),
+  rest('herb', 515, counter, 1, 2),
+  rest('peel', 25, 465, 1),
+  rest('mat', 38, 521, 1),
+  rest('cat', 454, 603, 1, 2),
+];
+
+function shopDoor(ctx, p) {
+  rect(ctx, 22, 113, 165, 332, p.endgrain, 7);
+  rect(ctx, 29, 122, 151, 313, p.forest, 4);
+  rect(ctx, 40, 135, 128, 187, p.sky, 4);
+  strokeLine(ctx, [[47, 201], [66, 185]], p.cream);
+  strokeLine(ctx, [[47, 218], [80, 190]], p.cream);
+  poly(ctx, [[41, 282], [70, 260], [98, 280], [127, 259], [167, 283], [167, 320], [41, 320]], p.roof);
+  strokeLine(ctx, [[58, 287], [70, 287], [70, 303]], p.cream);
+  rect(ctx, 39, 242, 130, 10, p.sage, 2);
+  rect(ctx, 40, 351, 53, 71, p.sage, 4);
+  rect(ctx, 106, 351, 62, 71, p.sage, 4);
+  rect(ctx, 147, 326, 16, 16, p.endgrain, 3);
+  disc(ctx, 155, 334, 5, p.gold);
+  rect(ctx, 18, 437, 174, 13, p.honey, 3);
 }
 
-const props = [
-  // on the wall
-  { p: PROPS.windowProp, x: 34, y: 30, w: 214, h: 158, spot: [141, 112, 78] },
-  { p: PROPS.frame, x: 268, y: 58, w: 78, h: 92, spot: [307, 104, 40] },
-  { p: PROPS.bellProp, x: 372, y: 44, w: 44, h: 44, spot: [394, 58, 30] },
-  { p: PROPS.clock, x: 496, y: 42, w: 96, h: 96, spot: [496, 42, 46] },
-  { p: PROPS.lamp, x: 391, y: 186, w: 78, h: 44, spot: [391, 236, 40] },
-  // on the shelf (its top is at 258)
-  { p: PROPS.jar, x: 424, y: 198, w: 42, h: 60, spot: [445, 226, 30] },
-  { p: PROPS.jar, x: 478, y: 204, w: 40, h: 54, spot: [498, 230, 30] },
-  { p: PROPS.tin, x: 528, y: 204, w: 40, h: 54, spot: [548, 230, 30] },
-  { p: PROPS.tag, x: 580, y: 206, w: 28, h: 30, spot: [594, 220, 24] },
-  // on the counter (its top is at 448)
-  { p: PROPS.till, x: 26, y: 366, w: 100, h: 82, spot: [76, 408, 52] },
-  { p: PROPS.board, x: 144, y: 388, w: 120, h: 60, spot: [204, 418, 58] },
-  { p: PROPS.cloche, x: 280, y: 340, w: 104, h: 108, spot: [332, 386, 58] },
-  { p: PROPS.cup, x: 26, y: 408, w: 66, h: 40, spot: [44, 432, 34] },
-  { p: PROPS.slate, x: 392, y: 366, w: 78, h: 82, spot: [431, 406, 40] },
-  { p: PROPS.bag, x: 486, y: 352, w: 56, h: 96, spot: [514, 390, 32] },
-  { p: PROPS.sack, x: 546, y: 348, w: 66, h: 100, spot: [579, 390, 36] },
-  // on the floor
-  { p: PROPS.cat, x: 428, y: 462, w: 92, h: 44, spot: [474, 484, 46] },
-  { p: PROPS.plant, x: 540, y: 452, w: 48, h: 64, spot: [564, 484, 32] },
-  { p: PROPS.stool, x: 190, y: 480, w: 54, h: 68, spot: [217, 512, 32] },
-];
-
-const pool = [
-  { prop: 0, variant: 2, note: 'the window sky warms at its sill' },
-  { prop: 2, variant: 2, note: 'the door bell throws its clapper' },
-  { prop: 3, variant: 2, note: 'the clock hands stand at another hour' },
-  { prop: 3, variant: 1, note: 'the clock face turns ochre' },
-  { prop: 4, variant: 2, note: 'the lamp cord hangs lower' },
-  { prop: 4, variant: 1, note: 'the lamp shade turns ochre' },
-  { prop: 6, variant: 2, note: 'the middle jar loses its paper band' },
-  { prop: 7, variant: 1, note: 'the tin hides its lid' },
-  { prop: 8, variant: 1, note: 'the shelf tag hangs high' },
-  { prop: 9, variant: 1, note: 'the till drawer stands out' },
-  { prop: 10, variant: 1, note: 'the board loses its knife' },
-  { prop: 11, variant: 1, note: 'the cloche comes off the cake' },
-  { prop: 11, variant: 2, note: 'the cake gets two candles' },
-  { prop: 13, variant: 1, note: 'the slate drops a line' },
-  { prop: 14, variant: 1, note: 'the paper bag sits shorter' },
-  { prop: 15, variant: 1, note: 'the flour sack shrinks' },
-  { prop: 16, variant: 2, note: 'the cat folds its ears' },
-  { prop: 17, variant: 2, note: 'the herb grows a taller pot' },
-  { prop: 1, variant: 2, note: 'the picture frame runs taller' },
-  { prop: 5, variant: 1, note: 'a jar lid turns ochre' },
-  { prop: 12, variant: 1, note: 'the cup slides across the counter' },
-  { prop: 18, variant: 1, note: 'the stool seat drops' },
-  { prop: 18, variant: 2, note: 'the stool loses its rung' },
-  { prop: 9, variant: 2, note: 'the till shows two keys' },
-  { prop: 13, variant: 2, note: 'the slate gains an ochre border' },
-  { prop: 15, variant: 2, note: 'the flour sack loses its label' },
-  { prop: 16, variant: 1, note: 'the cat tucks its tail' },
-];
-
-export const room = {
-  id: 'window',
-  name: 'THE FRONT WINDOW',
-  hour: '07:00',
-  grade: 'TRICKY',
-  count: 12,
-  props,
-  pool,
-  backdrop,
+export default {
+  id: 'window', name: 'Front Window', hour: '07:00', grade: 'tricky', count: 12,
+  palette: SUNLIT, props, pool: props,
+  draw(ctx, editions, palette = SUNLIT) {
+    bakeryShell(ctx, palette, 437, 420);
+    shopDoor(ctx, palette);
+    ledge(ctx, palette, 191, shelf, 412);
+    runner(ctx, palette, 202, 554, 388, 57);
+    shadow(ctx, 396, 558, 210);
+    cabinet(ctx, palette, 188, counter, 416, 556);
+    shadow(ctx, 65, 464, 38);
+    shadow(ctx, 522, 601, 70);
+    printProps(ctx, palette, props, editions);
+  },
 };

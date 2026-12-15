@@ -1,55 +1,70 @@
-// The frame, the plates and the rules in one place. The board is 1280x820 so two 628 px plates
-// fill it edge to edge: at the judge's 768 px contact sheet each plate is still ~370 px wide, and
-// every outline has to be thick enough to survive that.
-export const BOARD = { width: 1280, height: 820 };
+export const BOARD_WIDTH = 1280;
+export const BOARD_HEIGHT = 820;
+export const MASTHEAD_HEIGHT = 78;
+export const FOOTER_Y = 740;
+export const PLATE_SIZE = 628;
+export const LEFT_X = 6;
+export const RIGHT_X = 646;
+export const PLATE_Y = 106;
+export const PLATE_RIM = 5;
+export const PLATE_X = [LEFT_X, RIGHT_X];
+export const COVER_ACTION = { x: 415, width: 450, height: 62, titleY: 628, resultY: 610 };
 
-export const PANEL = { size: 628, left: 6, right: 646, top: 106 };
+export const MARK_RADIUS = 22;
+export const HIT_REACH = 40;
+export const HINT_RADIUS = 40;
+export const MIN_SHIFT_SPACING = 60;
+export const MIN_CHANGED_PIXELS = 140;
+export const DIFF_THRESHOLD = 42;
 
-export const HEADER = { height: 78 };
-export const FOOTER = { top: 738, height: 82 };
+export const CLOCK_SECONDS = 119;
+export const ROOM_BONUS_SECONDS = 6;
+export const MISS_SECONDS = 4;
+export const HINT_SECONDS = 6;
+export const HINTS_PER_ROOM = 3;
+export const HINT_RING_SECONDS = 5;
+export const FIND_POINTS = 100;
+export const STREAK_STEP_POINTS = 20;
+export const CLEAR_POINTS = 150;
+export const STREAK_WINDOW = 5;
+export const BURST_SECONDS = 0.6;
+export const CHIP_SECONDS = 1.15;
 
-export const MARK = { ring: 22, hit: 40 };
+export const DISPLAY_FONT = 'Georgia, serif';
+export const UI_FONT = 'system-ui, sans-serif';
+export const CLOCK_FONT = 'monospace';
+export const INK = '#2c211c';
 
-export const RULES = {
-  clock: 119,
-  wrongSeconds: 4,
-  hintSeconds: 6,
-  hintReveal: 5,
-  hintsPerRoom: 3,
-  findPoints: 100,
-  comboStep: 20,
-  comboWindow: 5,
-  roomBonus: 150,
-  secondBonus: 6,
+export const PRINT = {
+  paper: '#f6e9ce', slip: '#ebd8b3', rule: '#ac8b61', gold: '#edb955',
+  rust: '#914b36', red: '#a43e33', green: '#3e5b47', dim: '#5e493a', white: '#fff9e9',
 };
 
-// One palette key per room. The rule that keeps a plate crisp at sheet size: every prop carries an
-// ink outline on a pale field, and the three big fields (wall, dado, floor) are far apart in value
-// so the room reads as three bands instead of one beige mass.
-export const KEYS = {
-  dawn: {
-    wall: '#f8ecd6', wallAlt: '#ecd9b6', tile: '#b9c7b5', grout: '#5d6b58',
-    floor: '#a9784a', floorAlt: '#c08c58', slab: '#8a4f28', slabDark: '#5c3519',
-    rust: '#c9452c', rustDark: '#8e2a18', sage: '#6f9e72', sageDark: '#3f6b47',
-    ochre: '#f0b93f', ochreDark: '#b8801c', sky: '#7f8ed0', skyLow: '#f7a98c',
-    white: '#fdf8ec', ink: '#241a12', cream: '#fff8ea', shadow: '#241a1222',
-  },
-  morning: {
-    wall: '#f4e3c6', wallAlt: '#e4cfa8', tile: '#adc6cc', grout: '#4d6a70',
-    floor: '#9d6a3e', floorAlt: '#b98452', slab: '#7d481f', slabDark: '#4f2e13',
-    rust: '#c2402a', rustDark: '#892612', sage: '#6c9c6f', sageDark: '#3d6a45',
-    ochre: '#eeb339', ochreDark: '#b47c18', sky: '#8fc4d8', skyLow: '#ffd9a0',
-    white: '#fdf8ec', ink: '#241a12', cream: '#fff8ea', shadow: '#241a1222',
-  },
-  open: {
-    wall: '#f9eed8', wallAlt: '#ecd9b2', tile: '#bcc8b6', grout: '#59675a',
-    floor: '#a3713f', floorAlt: '#c08a52', slab: '#84491f', slabDark: '#533012',
-    rust: '#c93f2a', rustDark: '#8f2412', sage: '#6e9d70', sageDark: '#3f6b45',
-    ochre: '#f2bb42', ochreDark: '#b9811a', sky: '#bfe0ea', skyLow: '#ffd999',
-    white: '#fdf8ec', ink: '#241a12', cream: '#fff8ea', shadow: '#241a1222',
-  },
+export const DOUGH = {
+  wall: '#ead3a5', plaster: '#f4dfb7', grout: '#917960',
+  tile: ['#b2b69a', '#c4c6a9', '#a2ad93'], floor: ['#bc8c65', '#c89a71', '#ad7b59'],
+  grain: '#845c46', oak: '#a7623e', honey: '#d8a066', endgrain: '#79482f',
+  sage: '#668476', rust: '#a74f39', wine: '#774047', sky: '#779ca4',
+  sunrise: '#efb755', roof: '#536765', cream: '#f5e1b5', gold: '#eab252',
+  crust: '#bb793f', forest: '#495e4a',
 };
 
-export const FONT_DISPLAY = 'Georgia, "DejaVu Serif", "Times New Roman", serif';
-export const FONT_UI = '"DejaVu Sans", Verdana, system-ui, sans-serif';
-export const FONT_NUM = '"DejaVu Sans Mono", "Courier New", monospace';
+export const EMBER = {
+  wall: '#ddaa8d', plaster: '#ecc1a5', grout: '#845f58',
+  tile: ['#849a92', '#a4ada0', '#728d86'], floor: ['#a77760', '#bb8d71', '#b18168'],
+  grain: '#744f44', oak: '#935841', honey: '#d49560', endgrain: '#714331',
+  sage: '#667f78', rust: '#b55b40', wine: '#783e48', sky: '#96aead',
+  sunrise: '#f4c274', roof: '#6b5c61', cream: '#f7dcb1', gold: '#eab04d',
+  crust: '#b76a3a', forest: '#465d54',
+};
+
+export const SUNLIT = {
+  wall: '#efd595', plaster: '#f6e2ae', grout: '#8b8262',
+  tile: ['#a7c7ae', '#c6d1ad', '#91b5a2'], floor: ['#c39566', '#d2a574', '#b8855f'],
+  grain: '#8b6349', oak: '#a46c49', honey: '#dfa568', endgrain: '#784e38',
+  sage: '#609482', rust: '#b65e44', wine: '#764354', sky: '#90bbc0',
+  sunrise: '#f6c650', roof: '#65817a', cream: '#f9e8bc', gold: '#eeb84e',
+  crust: '#ba7739', forest: '#406253',
+};
+
+export const ROOM_PALETTES = [DOUGH, EMBER, SUNLIT];

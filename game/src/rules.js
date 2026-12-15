@@ -1,163 +1,151 @@
-// The morning's state: which room is on the counter, which shifts are circled, the clock and the
-// streak. Everything a plate shows comes from here, so a screenshot is a real game state and the
-// same seed always deals the same batch.
-import { RULES, KEYS } from './config.js';
-import { buildRoom, ROOMS } from './rooms/index.js';
-import { MARK } from './config.js';
+import {
+  BURST_SECONDS, CHIP_SECONDS, CLEAR_POINTS, CLOCK_SECONDS, FIND_POINTS, HINT_RING_SECONDS,
+  HINT_SECONDS, HINTS_PER_ROOM, HIT_REACH, MISS_SECONDS, PLATE_SIZE, PLATE_X, PLATE_Y,
+  ROOM_BONUS_SECONDS, STREAK_STEP_POINTS, STREAK_WINDOW,
+} from './config.js';
+import { dealRoom, ROOMS } from './rooms/index.js';
 
-/** The palette key a room paints with, by the room's own id. */
-function keyFor(id) {
-  return KEYS[id === 'mix' ? 'dawn' : id === 'racks' ? 'morning' : 'open'];
+export function platePoint(x, y) {
+  const localY = y - PLATE_Y;
+  if (localY < 0 || localY >= PLATE_SIZE) return null;
+  for (let panel = 0; panel < PLATE_X.length; panel++) {
+    const localX = x - PLATE_X[panel];
+    if (localX >= 0 && localX < PLATE_SIZE) return { x: localX, y: localY, panel };
+  }
+  return null;
 }
 
-export function createRun(seed) {
+export function createRun(seed = 1) {
+  let currentFound;
+  let total;
+  let streakLife;
   const run = {
-    seed: (Number(seed) >>> 0) || 1,
-    rooms: [],
-    index: 0,
-    found: [],
-    clock: RULES.clock,
-    hints: RULES.hintsPerRoom,
-    hintRing: null,
-    score: 0,
-    streak: 0,
-    streakLeft: 0,
-    burst: null,
-    chips: [],
-    shake: 0,
-    flash: 0,
-    ended: false,
-    won: false,
-    taps: 0,
-    misses: 0,
-    startedAt: 0,
-    message: '',
+    seed, rooms: deal(seed), restart, tap, useHint, tick,
+    room: () => run.rooms[run.index],
+    scene: () => run.status,
+    key: () => run.room().id,
+    here: () => run.room().shifts,
+    foundHere: () => currentFound,
+    remaining: () => run.here().length - currentFound.length,
+    totalRemaining: () => total - run.found.length,
+    totalFound: () => run.found.length,
+    totalShifts: () => total,
+    openTitle: () => { run.status = 'title'; },
   };
+  restart();
+  run.status = 'title';
+  return run;
 
-  run.restart = () => {
-    run.rooms = ROOMS.map((def, i) => buildRoom(def, run.seed, i, keyFor(def.id)));
-    run.index = 0;
-    run.found = [];
-    run.clock = RULES.clock;
-    run.hints = RULES.hintsPerRoom;
-    run.hintRing = null;
-    run.score = 0;
-    run.streak = 0;
-    run.streakLeft = 0;
-    run.burst = null;
-    run.chips = [];
-    run.shake = 0;
-    run.flash = 0;
-    run.ended = false;
-    run.won = false;
-    run.taps = 0;
-    run.misses = 0;
-    run.message = '';
-    return run;
-  };
-
-  const room = () => run.rooms[run.index];
-  run.room = room;
-  run.key = () => keyFor(room().def.id);
-  run.scene = () => room().def;
-  run.foundHere = () => run.found.filter((f) => f.room === run.index).length;
-  // How many shifts this room actually deals: a change another prop paints over is dropped, so the
-  // count on screen is the count the player must find.
-  run.here = () => room().diffs.length;
-  run.remaining = () => room().diffs.length - run.foundHere();
-  run.totalRemaining = () => run.rooms.reduce((n, r, i) => n + r.diffs.length - run.found.filter((f) => f.room === i).length, 0);
-  run.totalFound = () => run.found.length;
-  run.totalShifts = () => run.rooms.reduce((n, r) => n + r.diffs.length, 0);
-
-  /** The nearest un-found shift to a point on a plate, within the mark's reach. */
-  function nearest(x, y) {
-    let best = null;
-    let bestD = MARK.hit;
-    for (const diff of room().diffs) {
-      if (run.found.some((f) => f.room === run.index && f.prop === diff.prop)) continue;
-      const d = Math.hypot(diff.spot[0] - x, diff.spot[1] - y);
-      if (d < bestD) { best = diff; bestD = d; }
-    }
-    return best;
+  function deal(value) {
+    return ROOMS.map((room, index) => dealRoom(room, value, index));
   }
 
-  /**
-   * A click or Enter on a plate at (x, y) in the plate's own pixels. `panel` is 0 for the left
-   * plate and 1 for the right: both are clickable, and the ring is drawn on both.
-   */
-  run.tap = (x, y, panel = 1) => {
-    if (run.ended || run.clock <= 0) return null;
-    run.taps++;
-    const diff = nearest(x, y);
-    if (!diff) {
-      run.clock = Math.max(0, run.clock - RULES.wrongSeconds);
-      run.streak = 0;
+  function restart(nextSeed = run.seed) {
+    if (nextSeed !== run.seed) {
+      run.rooms = deal(nextSeed);
+      run.seed = nextSeed;
+    }
+    total = run.rooms.reduce((sum, room) => sum + room.shifts.length, 0);
+    currentFound = [];
+    streakLife = 0;
+    Object.assign(run, {
+      status: 'play', index: 0, found: [], clock: CLOCK_SECONDS, hints: HINTS_PER_ROOM,
+      hintRing: null, score: 0, streak: 0, misses: 0, burst: null, chips: [],
+      shake: 0, flash: 0, missPoint: null,
+    });
+  }
+
+  function spend(seconds) {
+    run.clock = Math.max(0, run.clock - seconds);
+    if (run.clock === 0) run.status = 'lost';
+  }
+
+  // With a panel, the coordinates are plate-local; without one they are board coordinates.
+  function tap(x, y, panel) {
+    if (run.status !== 'play') return null;
+    if (panel === undefined) {
+      const point = platePoint(x, y);
+      if (!point) return null;
+      ({ x, y, panel } = point);
+    } else if (panel === 'left' || panel === 'right') {
+      panel = panel === 'left' ? 0 : 1;
+    }
+    if ((panel !== 0 && panel !== 1) || !(x >= 0 && x < PLATE_SIZE && y >= 0 && y < PLATE_SIZE)) return null;
+
+    let nearest = null;
+    let distance = HIT_REACH ** 2;
+    for (const shift of run.here()) {
+      if (currentFound.includes(shift)) continue;
+      const d = (shift.x - x) ** 2 + (shift.y - y) ** 2;
+      if (d > distance || (nearest && d === distance)) continue;
+      nearest = shift;
+      distance = d;
+    }
+    if (!nearest) {
       run.misses++;
-      run.shake = 0.4;
-      run.flash = 0.55;
-      run.chips.push({ text: `−${RULES.wrongSeconds}s`, x, y, panel, life: 1, tone: 'bad' });
-      if (run.clock <= 0) finish(false);
-      return null;
+      run.streak = streakLife = 0;
+      run.shake = 0.26;
+      run.flash = 0.34;
+      run.missPoint = { x, y, panel };
+      spend(MISS_SECONDS);
+      return 'miss';
     }
-    run.found.push({ room: run.index, prop: diff.prop, x: diff.spot[0], y: diff.spot[1], panel, at: perfNow() });
+
+    currentFound.push(nearest);
+    run.found.push(nearest);
+    if (run.hintRing?.shift === nearest) run.hintRing = null;
     run.streak++;
-    run.streakLeft = RULES.comboWindow;
-    const points = RULES.findPoints + (run.streak - 1) * RULES.comboStep;
+    streakLife = STREAK_WINDOW;
+    const points = FIND_POINTS + (run.streak - 1) * STREAK_STEP_POINTS;
     run.score += points;
-    run.burst = { x: diff.spot[0], y: diff.spot[1], life: 1, panel };
-    run.chips.push({ text: `+${points}`, x: diff.spot[0], y: diff.spot[1], panel, life: 1, tone: 'good' });
-    if (run.remaining() === 0) nextRoom();
-    return diff;
-  };
+    run.burst = { shift: nearest, roomIndex: run.index, life: BURST_SECONDS };
+    const chip = { shift: nearest, panel, roomIndex: run.index, points, life: CHIP_SECONDS, clear: false };
+    run.chips.push(chip);
+    if (run.remaining()) return 'find';
 
-  run.useHint = () => {
-    if (run.ended || run.clock <= 0 || run.hints <= 0) return null;
-    const pool = room().diffs.filter((d) => !run.found.some((f) => f.room === run.index && f.prop === d.prop));
-    if (pool.length === 0) return null;
-    run.hints--;
-    run.clock = Math.max(0, run.clock - RULES.hintSeconds);
-    const d = pool[0];
-    run.hintRing = { x: d.spot[0], y: d.spot[1], life: RULES.hintReveal };
-    if (run.clock <= 0) finish(false);
-    return d;
-  };
-
-  function nextRoom() {
-    run.score += RULES.roomBonus;
-    if (run.index >= run.rooms.length - 1) {
-      finish(true);
-      return;
+    run.score += CLEAR_POINTS;
+    run.clock += ROOM_BONUS_SECONDS;
+    chip.clear = true;
+    if (run.index === run.rooms.length - 1) {
+      run.status = 'won';
+      return 'win';
     }
-    run.message = `${run.scene().name} · batch done`;
     run.index++;
-    run.hints = RULES.hintsPerRoom;
-    run.clock = Math.min(RULES.clock, run.clock + RULES.secondBonus);
+    currentFound = [];
+    run.hints = HINTS_PER_ROOM;
     run.hintRing = null;
+    run.shake = run.flash = 0;
+    run.missPoint = null;
+    return 'clear';
   }
 
-  function finish(won) {
-    run.ended = true;
-    run.won = won;
+  function useHint() {
+    if (run.status !== 'play' || !run.hints) return null;
+    const shifts = run.here();
+    const start = run.hintRing ? shifts.indexOf(run.hintRing.shift) + 1 : 0;
+    for (let i = 0; i < shifts.length; i++) {
+      const shift = shifts[(start + i) % shifts.length];
+      if (currentFound.includes(shift)) continue;
+      run.hints--;
+      spend(HINT_SECONDS);
+      if (run.status === 'lost') return null;
+      run.hintRing = { shift, life: HINT_RING_SECONDS };
+      return shift;
+    }
+    return null;
   }
 
-  run.tick = (dt) => {
-    if (run.ended) return;
-    run.clock = Math.max(0, run.clock - dt);
-    run.streakLeft = Math.max(0, run.streakLeft - dt);
-    if (run.streakLeft === 0) run.streak = 0;
-    if (run.hintRing) { run.hintRing.life -= dt; if (run.hintRing.life <= 0) run.hintRing = null; }
-    if (run.burst) { run.burst.life -= dt * 1.6; if (run.burst.life <= 0) run.burst = null; }
-    run.chips = run.chips.filter((c) => (c.life -= dt * 0.85) > 0);
-    run.shake = Math.max(0, run.shake - dt * 2);
-    run.flash = Math.max(0, run.flash - dt * 2.2);
-    if (run.clock <= 0) finish(false);
-  };
-
-  return run.restart();
+  function tick(dt) {
+    if (run.status !== 'play' || !(dt > 0)) return;
+    spend(dt);
+    if (streakLife > 0 && (streakLife -= dt) <= 0) run.streak = 0;
+    if (run.hintRing && (run.hintRing.life -= dt) <= 0) run.hintRing = null;
+    if (run.burst && (run.burst.life -= dt) <= 0) run.burst = null;
+    run.shake = Math.max(0, run.shake - dt);
+    run.flash = Math.max(0, run.flash - dt);
+    if (!run.flash) run.missPoint = null;
+    for (let i = run.chips.length - 1; i >= 0; i--) {
+      if ((run.chips[i].life -= dt) <= 0) run.chips.splice(i, 1);
+    }
+  }
 }
-
-export function perfNow() {
-  return typeof performance !== 'undefined' ? performance.now() : Date.now();
-}
-
-export { RULES };

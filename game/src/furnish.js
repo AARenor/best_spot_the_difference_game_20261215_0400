@@ -1,100 +1,115 @@
-// The room's furniture, drawn before its props so everything a prop paints has something to stand
-// on: a plastered wall, a tiled dado, a boarded floor, and the three surfaces a bakery uses (a
-// shelf board, a counter slab, an oven plinth). Keeping this in one file means the three rooms
-// share a grammar — wall band, dado band, floor band — which is what makes them read as one place.
-import { box, line, poly, pen } from './paint.js';
+import { INK, PLATE_SIZE } from './config.js';
+import { disc, poly, rect, strokeLine } from './paint.js';
 
-export const PLATE = 628;
-export const HORIZON = 300;
-export const DADO_BOTTOM = 470;
-
-/** Wall above, a tiled dado from the horizon to the dado bottom, floor below it. */
-export function shell(ctx, K, opts = {}) {
-  const horizon = opts.horizon ?? HORIZON;
-  const dadoBottom = opts.dadoBottom ?? DADO_BOTTOM;
-  box(ctx, 0, 0, PLATE, horizon, K.wall, null, 0, 0);
-  // A second, paler band just under the wall's top edge, so the wall itself has depth.
-  box(ctx, 0, 0, PLATE, 26, K.wallAlt, null, 0, 0);
-  line(ctx, 0, 26, PLATE, 26, K.slabDark, 3);
-
-  if (opts.dado !== false) {
-    const rows = opts.dadoRows ?? 3;
-    const rowH = (dadoBottom - horizon) / rows;
-    for (let r = 0; r < rows; r++) {
-      const cols = opts.dadoCols ?? 7;
-      const colW = PLATE / cols;
-      for (let c = 0; c < cols; c++) {
-        const pale = (r + c) % 2 === 0;
-        box(ctx, c * colW, horizon + r * rowH, colW, rowH, pale ? K.tile : K.wallAlt, K.grout, 0, 2.2);
-      }
-    }
-    // The dado's top rail: a plain board that separates wall from tiles.
-    box(ctx, 0, horizon - 12, PLATE, 14, K.slab, K.ink, 0, 3);
+export function bakeryShell(ctx, p, horizon, dadoBottom) {
+  const tileTop = dadoBottom - 111;
+  ctx.fillStyle = p.wall;
+  ctx.fillRect(0, 0, PLATE_SIZE, horizon);
+  ctx.fillStyle = p.plaster;
+  ctx.fillRect(0, 14, PLATE_SIZE, tileTop - 14);
+  ctx.save();
+  ctx.globalAlpha = 0.34;
+  for (let i = 0; i < 29; i++) {
+    const x = 14 + (i * 181) % 593, y = 33 + (i * 71) % (tileTop - 46);
+    strokeLine(ctx, [[x, y + 3], [x + 5, y], [x + 13 + (i % 5) * 2, y]], p.wall);
   }
+  ctx.restore();
 
-  // Floor: boards in perspective, darker than the wall so the bottom of the plate has weight.
-  box(ctx, 0, dadoBottom, PLATE, PLATE - dadoBottom, K.floor, null, 0, 0);
-  const boards = opts.boards ?? 5;
-  for (let i = 1; i < boards; i++) {
-    const y = dadoBottom + (i * (PLATE - dadoBottom)) / boards;
-    line(ctx, 0, y, PLATE, y, K.floorAlt, 4);
-  }
-  for (let i = 0; i < 4; i++) {
-    const x0 = 60 + i * 170;
-    line(ctx, x0, dadoBottom, x0 - 26 - i * 6, PLATE, K.floorAlt, 3);
-  }
-  box(ctx, 0, dadoBottom - 6, PLATE, 12, K.slabDark, K.ink, 0, 3);
-}
-
-/** A shelf board on two brackets, with its top edge's shadow; props sit with their base on `y`. */
-export function shelfBoard(ctx, K, x, y, w) {
-  box(ctx, x, y, w, 14, K.slab, K.ink, 2, 3);
-  for (const bx of [x + 16, x + w - 46]) {
-    poly(ctx, [[bx, y + 14], [bx + 30, y + 14], [bx, y + 40]], K.slabDark, K.ink, true, 3);
-  }
-  line(ctx, x + 4, y + 15, x + w - 4, y + 15, K.slabDark, 3);
-}
-
-/** A counter: a thick slab on a panelled front, standing on the floor. Props sit on `top`. */
-export function counterSlab(ctx, K, x, top, w, bottom) {
-  box(ctx, x, top, w, 18, K.slab, K.ink, 3, 3.4);
-  box(ctx, x + 8, top + 18, w - 16, bottom - top - 18, K.wallAlt, K.ink, 2, 3);
-  // Two recessed panels, so the front reads as joinery rather than a flat block.
-  const panelW = (w - 40) / 3;
-  for (let i = 0; i < 2; i++) {
-    box(ctx, x + 16 + i * (panelW + 8), top + 30, panelW, bottom - top - 54, K.cream, K.slabDark, 3, 2.6);
-  }
-  box(ctx, x - 4, top + 6, w + 8, 8, K.slabDark, K.ink, 2, 2.4);
-}
-
-/** A dresser's back panel behind a shelf run, for the room that needs two tiers of shelving. */
-export function dresser(ctx, K, x, y, w, h) {
-  box(ctx, x, y, w, h, K.wallAlt, K.ink, 4, 3.4);
-  box(ctx, x + 10, y + 10, w - 20, h - 20, K.tile, K.grout, 3, 2.4);
-}
-
-/** A rug on the boards, with a border and a fringe: the floor's own difference. */
-export function rug(ctx, K, x, y, w, h, variant) {
-  box(ctx, x, y, w, h, K.sageDark, K.ink, 8, 3.4);
-  box(ctx, x + 8, y + 8, w - 16, h - 16, variant === 2 ? K.rust : K.cream, K.ink, 6, 2.6);
-  const bands = variant === 1 ? 4 : 6;
-  for (let i = 0; i < bands; i++) {
-    const bx = x + 16 + (i * (w - 32)) / bands;
-    line(ctx, bx, y + 14, bx, y + h - 14, K.sage, 5);
-  }
-  if (variant !== 3) {
-    for (let i = 0; i < 8; i++) {
-      const fx = x + 12 + i * ((w - 24) / 7);
-      line(ctx, fx, y + h, fx, y + h + 8, K.ochre, 3);
+  ctx.fillStyle = p.grout;
+  ctx.fillRect(0, tileTop, PLATE_SIZE, dadoBottom - tileTop);
+  for (let row = 0; row < 3; row++) {
+    const y = tileTop + row * 37 + 2;
+    for (let col = 0, x = row % 2 ? -30 : 0; x < PLATE_SIZE; col++, x += 62) {
+      ctx.fillStyle = p.tile[(row + col) % 3];
+      ctx.fillRect(x + 2, y, 58, 34);
+      ctx.fillStyle = p.plaster;
+      ctx.fillRect(x + 7, y + 4, 17, 3);
     }
   }
+  strokeLine(ctx, [[0, tileTop - 1], [PLATE_SIZE, tileTop - 1]], INK);
+
+  const seams = [-154, -48, 55, 160, 263, 366, 469, 573, 677, 781];
+  const vanish = PLATE_SIZE / 2;
+  const start = x => vanish + (x - vanish) * 0.55;
+  const depth = PLATE_SIZE - horizon;
+  const atDepth = (x, t) => start(x) + (x - start(x)) * t;
+  ctx.fillStyle = p.floor[0];
+  ctx.fillRect(0, horizon, PLATE_SIZE, depth);
+  for (let i = 0; i < seams.length - 1; i++) {
+    const a = seams[i], b = seams[i + 1];
+    const t = [0.26, 0.66, 0.46, 0.84][i % 4];
+    poly(ctx, [[start(a), horizon], [start(b), horizon], [b, PLATE_SIZE + 1], [a, PLATE_SIZE + 1]], p.floor[i % 3]);
+    strokeLine(ctx, [[atDepth(a, t), horizon + depth * t], [atDepth(b, t), horizon + depth * t]], p.grain);
+    for (const fraction of [0.31, 0.64]) {
+      const x = a + (b - a) * fraction;
+      const k = fraction + (i % 3 - 1) * 0.11;
+      ctx.save();
+      ctx.globalAlpha = 0.58;
+      strokeLine(ctx, [[atDepth(x, k - 0.17), horizon + depth * (k - 0.17)],
+        [atDepth(x, k - 0.03), horizon + depth * (k - 0.03)],
+        [atDepth(x, k + 0.19), horizon + depth * (k + 0.19)]], p.grain);
+      ctx.restore();
+    }
+  }
+
+  rect(ctx, -4, dadoBottom - 1, PLATE_SIZE + 8, horizon - dadoBottom + 2, p.endgrain);
+  strokeLine(ctx, [[0, dadoBottom + 5], [PLATE_SIZE, dadoBottom + 5]], p.honey);
 }
 
-/** A shadow ellipse under a floor prop: the cheapest way to stop an object looking pasted on. */
-export function footShadow(ctx, K, cx, cy, rx) {
+export function ledge(ctx, p, x, topY, width) {
+  for (const bx of [x + 24, x + width - 25]) {
+    poly(ctx, [[bx - 7, topY + 9], [bx + 12, topY + 9], [bx + 1, topY + 26],
+      [bx - 6, topY + 36], [bx - 12, topY + 36], [bx - 12, topY + 12]], p.endgrain);
+    strokeLine(ctx, [[bx - 5, topY + 17], [bx - 5, topY + 23]], p.honey);
+  }
+  rect(ctx, x + 1.5, topY + 1.5, width - 3, 10, p.honey, 3);
+  strokeLine(ctx, [[x + 9, topY + 6], [x + width - 9, topY + 6]], p.cream);
+}
+
+export function cabinet(ctx, p, x, topY, width, bottomY) {
+  const bodyY = topY + 16;
+  const bodyH = bottomY - bodyY - 5;
+  const panelW = (width - 63) / 2;
+  rect(ctx, x + 15, bottomY - 15, width - 30, 13.5, p.endgrain, 3);
+  rect(ctx, x + 9, bodyY, width - 18, bodyH, p.oak, 4);
+  for (const px of [x + 24, x + 39 + panelW]) {
+    rect(ctx, px, bodyY + 12, panelW, bodyH - 23, p.endgrain, 5);
+    rect(ctx, px + 6, bodyY + 18, panelW - 12, bodyH - 35, p.oak, 3);
+    strokeLine(ctx, [[px + 17, bodyY + bodyH - 22], [px + panelW - 17, bodyY + bodyH - 22]], p.honey);
+    const knob = px + (px < x + width / 2 ? panelW - 21 : 21);
+    disc(ctx, knob, bodyY + 28, 4.5, p.gold);
+  }
+  rect(ctx, x + 1.5, topY + 1.5, width - 3, 15, p.honey, 5);
+  strokeLine(ctx, [[x + 12, topY + 7], [x + width - 12, topY + 7]], p.cream);
+}
+
+export function runner(ctx, p, x, topY, width, depth) {
+  const bottom = topY + depth;
+  for (let y = topY + 5; y < bottom - 1; y += 6) {
+    const taper = 22 * (bottom - y) / depth;
+    strokeLine(ctx, [[x + taper - 7, y], [x + taper + 4, y]], p.cream);
+    strokeLine(ctx, [[x + width - taper - 4, y], [x + width - taper + 7, y]], p.cream);
+  }
+  poly(ctx, [[x + 22, topY], [x + width - 22, topY], [x + width, bottom], [x, bottom]], p.endgrain);
+  poly(ctx, [[x + 29, topY + 6], [x + width - 29, topY + 6], [x + width - 12, bottom - 7], [x + 12, bottom - 7]], p.rust);
+  strokeLine(ctx, [[x + 36, topY + 13], [x + width - 36, topY + 13]], p.honey);
+  strokeLine(ctx, [[x + 26, bottom - 14], [x + width - 26, bottom - 14]], p.honey);
+  const cy = topY + depth / 2;
+  for (let cx = x + 62; cx < x + width - 40; cx += 51) {
+    poly(ctx, [[cx - 16, cy], [cx, cy - 9], [cx + 16, cy], [cx, cy + 9]], p.honey);
+  }
+}
+
+export function shadow(ctx, cx, cy, rx) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(1, 0.19);
+  const shade = ctx.createRadialGradient(0, 0, rx * 0.16, 0, 0, rx);
+  shade.addColorStop(0, '#2c211c70');
+  shade.addColorStop(1, '#2c211c00');
+  ctx.fillStyle = shade;
   ctx.beginPath();
-  ctx.ellipse(cx, cy, rx, rx * 0.26, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(36,26,18,0.16)';
+  ctx.arc(0, 0, rx, 0, Math.PI * 2);
   ctx.fill();
-  pen(ctx, 'rgba(36,26,18,0)', 0);
+  ctx.restore();
 }

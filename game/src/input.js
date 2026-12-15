@@ -1,84 +1,104 @@
-// Mouse and keyboard, both first class. A click on either printing marks what is under it; the
-// arrow keys walk a lens over the plates and Enter marks what the lens is on, so a player without a
-// mouse can still clear a room.
-import { BOARD, PANEL, MARK } from './config.js';
+import { BOARD_HEIGHT, BOARD_WIDTH, COVER_ACTION, PLATE_RIM, PLATE_SIZE } from './config.js';
+import { platePoint } from './rules.js';
+
+const ARROWS = {
+  ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+};
 
 export function attachInput(board, run, actions) {
-  const lens = { x: PANEL.left + PANEL.size / 2, y: PANEL.top + PANEL.size / 2, on: false };
+  const cursor = { lens: null };
+  const inset = PLATE_RIM + 14;
+  const far = PLATE_SIZE - inset;
+  const middle = PLATE_SIZE / 2;
 
-  const toPlate = (event) => {
-    const rect = board.getBoundingClientRect();
-    const scale = BOARD.width / rect.width;
-    const x = (event.clientX - rect.left) * scale;
-    const y = (event.clientY - rect.top) * scale;
-    for (const side of [0, 1]) {
-      const originX = side === 0 ? PANEL.left : PANEL.right;
-      const px = x - originX;
-      const py = y - PANEL.top;
-      if (px >= 0 && py >= 0 && px <= PANEL.size && py <= PANEL.size) return { x: px, y: py, panel: side };
-    }
-    return null;
-  };
+  function boardPoint(event) {
+    const bounds = board.getBoundingClientRect();
+    return {
+      x: (event.clientX - bounds.left) * BOARD_WIDTH / bounds.width,
+      y: (event.clientY - bounds.top) * BOARD_HEIGHT / bounds.height,
+    };
+  }
 
-  const lensHit = () => {
-    const side = lens.x >= PANEL.right - MARK.hit ? 1 : 0;
-    const originX = side === 0 ? PANEL.left : PANEL.right;
-    return { x: lens.x - originX, y: lens.y - PANEL.top, panel: side };
-  };
+  function lens() {
+    return cursor.lens ??= { x: middle, y: middle, panel: 1 };
+  }
 
-  board.addEventListener('pointerdown', (event) => {
+  function start() {
+    run.restart();
+    cursor.lens = null;
+    actions.menu();
+  }
+
+  function mark(point) {
+    const outcome = run.tap(point.x, point.y, point.panel);
+    if (outcome) actions.tap(outcome);
+  }
+
+  board.addEventListener('pointermove', event => {
+    if (run.scene() !== 'play') return;
+    const { x, y } = boardPoint(event);
+    cursor.lens = platePoint(x, y);
+  });
+  board.addEventListener('pointerleave', () => { cursor.lens = null; });
+  board.addEventListener('pointerdown', actions.gesture);
+  board.addEventListener('click', event => {
     if (event.button !== 0) return;
-    actions.wake();
-    if (run.ended || actions.titleOpen()) {
-      actions.advance();
+    board.focus({ preventScroll: true });
+    actions.gesture();
+    const { x, y } = boardPoint(event);
+    const scene = run.scene();
+    if (scene !== 'play') {
+      const top = scene === 'title' ? COVER_ACTION.titleY : COVER_ACTION.resultY;
+      if (x >= COVER_ACTION.x && x <= COVER_ACTION.x + COVER_ACTION.width &&
+          y >= top && y <= top + COVER_ACTION.height) start();
       return;
     }
-    const hit = toPlate(event);
-    if (!hit) return;
-    lens.on = true;
-    lens.x = (hit.panel === 0 ? PANEL.left : PANEL.right) + hit.x;
-    lens.y = PANEL.top + hit.y;
-    actions.mark(hit);
+    const point = platePoint(x, y);
+    if (!point) return;
+    cursor.lens = point;
+    mark(point);
   });
 
-  board.addEventListener('pointermove', (event) => {
-    const hit = toPlate(event);
-    if (!hit) return;
-    lens.on = true;
-    lens.x = (hit.panel === 0 ? PANEL.left : PANEL.right) + hit.x;
-    lens.y = PANEL.top + hit.y;
-  });
+  board.addEventListener('keydown', event => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const key = event.key.toLowerCase();
+    const direction = ARROWS[event.key];
+    if (!direction && !['enter', ' ', 'h', 'r', 'm', 'escape'].includes(key)) return;
+    event.preventDefault();
+    if (event.repeat && !direction) return;
+    actions.gesture();
 
-  const step = { x: 0, y: 0 };
-  window.addEventListener('keydown', (event) => {
-    const key = event.key;
-    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Enter'].includes(key)) event.preventDefault();
-    actions.wake();
-    if (key === 'r' || key === 'R') { actions.restart(); return; }
-    if (key === 'm' || key === 'M') { actions.mute(); return; }
-    if (key === 'h' || key === 'H') { actions.hint(); return; }
-    if (key === 'Escape') { actions.title(); return; }
-    if (actions.titleOpen()) {
-      if (key === 'Enter' || key === ' ') actions.advance();
-      return;
+    if (key === 'm') {
+      actions.mute();
+    } else if (key === 'r') {
+      start();
+    } else if (key === 'escape') {
+      run.openTitle();
+      cursor.lens = null;
+      actions.menu();
+    } else if (run.scene() === 'title' && (key === 'enter' || key === ' ')) {
+      start();
+    } else if (run.scene() === 'play') {
+      if (direction) {
+        const step = event.shiftKey ? 5 : 18;
+        const point = lens();
+        point.x += direction[0] * step;
+        point.y = Math.max(inset, Math.min(far, point.y + direction[1] * step));
+        if (point.x > far && point.panel === 0) {
+          point.panel = 1;
+          point.x = inset;
+        } else if (point.x < inset && point.panel === 1) {
+          point.panel = 0;
+          point.x = far;
+        } else {
+          point.x = Math.max(inset, Math.min(far, point.x));
+        }
+      } else if (key === 'h') {
+        if (run.useHint()) actions.menu();
+      } else {
+        mark(lens());
+      }
     }
-    if (run.ended) {
-      if (key === 'Enter' || key === ' ') actions.restart();
-      return;
-    }
-    if (key === 'Enter' || key === ' ') {
-      if (!lens.on) { lens.on = true; return; }
-      actions.mark(lensHit());
-      return;
-    }
-    const nudge = event.shiftKey ? 2 : 7;
-    if (key === 'ArrowLeft') { lens.x = Math.max(PANEL.left, lens.x - nudge); step.x = -1; }
-    else if (key === 'ArrowRight') { lens.x = Math.min(PANEL.right + PANEL.size, lens.x + nudge); step.x = 1; }
-    else if (key === 'ArrowUp') { lens.y = Math.max(PANEL.top, lens.y - nudge); step.y = -1; }
-    else if (key === 'ArrowDown') { lens.y = Math.min(PANEL.top + PANEL.size, lens.y + nudge); step.y = 1; }
-    else return;
-    lens.on = true;
   });
-
-  return lens;
+  return cursor;
 }
