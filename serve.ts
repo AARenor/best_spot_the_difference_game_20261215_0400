@@ -1,13 +1,18 @@
-// Development server: game/ over http://localhost:8080, no build step, nothing outside game/.
+// Serve the entry's game/ folder over http://localhost:8080 for play-testing, with the MIME types a
+// canvas game needs and no cleverness: this is a development convenience, not a web server.
+// Use it with `node serve.ts` (or `node serve.ts --port 9000`).
+import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = resolve(import.meta.dirname, 'game');
-const flag = process.argv.indexOf('--port');
-const port = flag > 0 ? Number(process.argv[flag + 1]) : 8080;
+const root = resolve(fileURLToPath(new URL('./game', import.meta.url)));
+const args = process.argv.slice(2);
+const at = args.indexOf('--port');
+const asked = at === -1 ? 8080 : Number(args[at + 1]);
+const port = Number.isInteger(asked) && asked > 0 && asked < 65536 ? asked : 8080;
 
-const TYPES: Record<string, string> = {
+const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
@@ -15,29 +20,41 @@ const TYPES: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.wav': 'audio/wav',
 };
 
-function resolveRequest(url: string): string | null {
-  const pathname = decodeURIComponent((url.split('?')[0] || '/'));
-  const target = resolve(root, '.' + normalize(pathname.startsWith('/') ? pathname : `/${pathname}`));
-  if (target !== root && !target.startsWith(root + sep)) return null;
-  return pathname.endsWith('/') ? join(target, 'index.html') : target;
-}
-
-createServer(async (req, res) => {
-  const file = resolveRequest(req.url || '/');
-  if (!file) {
-    res.writeHead(403, { 'content-type': 'text/plain' }).end('forbidden');
+createServer((request, response) => {
+  let pathname: string;
+  try {
+    pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
+  } catch {
+    response.writeHead(400).end('bad request');
     return;
   }
-  try {
-    const body = await readFile(file);
-    res.writeHead(200, {
-      'content-type': TYPES[extname(file)] || 'application/octet-stream',
-      'cache-control': 'no-store',
-    });
-    res.end(body);
-  } catch {
-    res.writeHead(404, { 'content-type': 'text/plain', 'cache-control': 'no-store' }).end('not found');
+  if (pathname.endsWith('/')) pathname += 'index.html';
+  const file = resolve(join(root, normalize(pathname)));
+  if (file !== root && !file.startsWith(root + sep)) {
+    response.writeHead(403).end('forbidden');
+    return;
   }
-}).listen(port, () => console.log(`Balloon Rally on http://localhost:${port}/`));
+  let size: number;
+  try {
+    const stats = statSync(file);
+    if (!stats.isFile()) throw new Error('not a file');
+    size = stats.size;
+  } catch {
+    response.writeHead(404).end('not found');
+    return;
+  }
+  response.writeHead(200, {
+    'content-type': MIME[extname(file)] ?? 'application/octet-stream',
+    'content-length': size,
+    'cache-control': 'no-store',
+  });
+  createReadStream(file).pipe(response);
+}).listen(port, () => {
+  console.log(`Spice Row is served at http://localhost:${port} (game/ as it is handed in)`);
+});

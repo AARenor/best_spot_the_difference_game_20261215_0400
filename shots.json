@@ -1,5 +1,5 @@
 [
-  { "name": "1-cover.jpg", "query": "?shot=play&seed=1&sound=off&field=2&found=3&hint=1" },
-  { "name": "2-hunt.jpg", "query": "?shot=play&seed=1&sound=off&field=3&found=4&hint=1" },
+  { "name": "1-cover.jpg", "query": "?shot=play&seed=1&sound=off&pass=2&found=1,2,4&hint=1&seconds=23.6&lensx=395&lensy=381" },
+  { "name": "2-hunt.jpg", "query": "?shot=play&seed=1&sound=off&pass=3&found=1,5,6,8,10&seconds=9.4&lensx=259&lensy=376" },
   { "name": "3-solved.jpg", "query": "?shot=end&seed=1&sound=off" }
 ]

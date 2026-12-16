@@ -1,97 +1,75 @@
-let context;
+// The stall's sounds, synthesised with the browser's own oscillator: a bright two-note chime for a
+// find that climbs with the streak, a dull thud for a miss, a small shimmer for a hint, a falling
+// note when the clock runs out, and a short rising figure when a pass is cleared and when the run is
+// won. No audio file is loaded and nothing is fetched: a sound is only made after the player's first
+// click or key, as browsers require.
+let context = null;
 let muted = false;
 
-export function mute(on) {
-  muted = Boolean(on);
-  try {
-    if (context) context.gain.gain.value = muted ? 0 : 0.24;
-  } catch {
-    // Sound is optional, even when the audio device disappears mid-run.
+function audio() {
+  if (muted) return null;
+  if (context === null) {
+    const Engine = window.AudioContext ?? window.webkitAudioContext;
+    if (!Engine) return null;
+    context = new Engine();
   }
+  if (context.state === 'suspended') context.resume().catch(() => {});
+  return context;
 }
 
-export function toggle() {
-  mute(!muted);
-  return muted;
+/** One note: a triangle at `freq` for `length` seconds, with an exponential tail. */
+function note(at, freq, length, gain, type = 'triangle') {
+  const engine = audio();
+  if (!engine) return;
+  const osc = engine.createOscillator();
+  const amp = engine.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, engine.currentTime + at);
+  amp.gain.setValueAtTime(0.0001, engine.currentTime + at);
+  amp.gain.exponentialRampToValueAtTime(gain, engine.currentTime + at + 0.014);
+  amp.gain.exponentialRampToValueAtTime(0.0001, engine.currentTime + at + length);
+  osc.connect(amp).connect(engine.destination);
+  osc.start(engine.currentTime + at);
+  osc.stop(engine.currentTime + at + length + 0.02);
 }
 
-export function isMuted() {
-  return muted;
-}
-
-function play(notes, type = 'sine') {
-  if (muted) return;
-  try {
-    if (!context) {
-      const Audio = globalThis.AudioContext ?? globalThis.webkitAudioContext;
-      if (!Audio) return;
-      const audio = new Audio();
-      const gain = audio.createGain();
-      gain.gain.value = 0.24;
-      gain.connect(audio.destination);
-      context = { audio, gain };
-    }
-    const { audio, gain } = context;
-    if (audio.state === 'suspended') audio.resume().catch(() => {});
-    const now = audio.currentTime;
-    for (const [frequency, delay, duration, level] of notes) {
-      const start = now + delay;
-      const end = start + duration;
-      const tone = audio.createOscillator();
-      const envelope = audio.createGain();
-      tone.type = type;
-      tone.frequency.value = frequency;
-      envelope.gain.setValueAtTime(0.001, start);
-      envelope.gain.exponentialRampToValueAtTime(level, start + 0.012);
-      envelope.gain.exponentialRampToValueAtTime(0.001, end);
-      tone.connect(envelope);
-      envelope.connect(gain);
-      tone.onended = () => {
-        try {
-          tone.disconnect();
-          envelope.disconnect();
-        } catch {
-          // The context may already be gone.
-        }
-      };
-      tone.start(start);
-      tone.stop(end);
-    }
-  } catch {
-    // A missing or blocked audio API never interrupts play.
-  }
-}
-
-const SCALE = [392, 440, 494, 523, 587, 659, 698, 784, 880];
-
-export function playFind(number) {
-  const root = SCALE[Math.max(0, Math.min(SCALE.length - 1, number - 1))];
-  play([[root, 0, 0.16, 0.45], [root * 1.5, 0.055, 0.24, 0.3]], 'triangle');
+/** A find: two notes, the pair rising an octave over the first four, so a streak is heard climbing. */
+export function playFind(number = 1) {
+  const lift = 1 + Math.min(4, number - 1) * 0.12;
+  note(0, 523.25 * lift, 0.12, 0.16);
+  note(0.055, 783.99 * lift, 0.26, 0.13);
 }
 
 export function playMiss() {
-  play([[174, 0, 0.11, 0.36], [130, 0.075, 0.15, 0.28]], 'triangle');
+  note(0, 146.83, 0.18, 0.15, 'sawtooth');
+  note(0.03, 110, 0.2, 0.1, 'sine');
 }
 
 export function playHint() {
-  play([[660, 0, 0.14, 0.28], [880, 0.075, 0.14, 0.25], [1047, 0.15, 0.24, 0.22]]);
-}
-
-export function playFieldEnd() {
-  play([[392, 0, 0.2, 0.35], [523, 0.09, 0.22, 0.32], [659, 0.18, 0.31, 0.29]], 'triangle');
-}
-
-export function playWin() {
-  play([
-    [523, 0, 0.22, 0.34], [659, 0.1, 0.22, 0.3], [784, 0.2, 0.24, 0.33],
-    [1047, 0.34, 0.58, 0.34], [659, 0.34, 0.52, 0.23], [523, 0.34, 0.45, 0.2],
-  ], 'triangle');
-}
-
-export function playLost() {
-  play([[392, 0, 0.28, 0.32], [311, 0.13, 0.3, 0.28], [196, 0.28, 0.52, 0.3]], 'triangle');
+  note(0, 880, 0.1, 0.08, 'sine');
+  note(0.07, 1174.66, 0.16, 0.07, 'sine');
 }
 
 export function playTick(second) {
-  play([[second <= 3 ? 880 : 660, 0, 0.065, 0.2]]);
+  note(0, second % 2 ? 392 : 349.23, 0.07, 0.07, 'sine');
+}
+
+export function playFieldEnd() {
+  [523.25, 659.25, 783.99].forEach((freq, index) => note(index * 0.09, freq, 0.3, 0.12));
+}
+
+export function playWin() {
+  [523.25, 659.25, 783.99, 1046.5].forEach((freq, index) => note(index * 0.1, freq, 0.44, 0.14));
+}
+
+export function playLost() {
+  [392, 329.63, 261.63].forEach((freq, index) => note(index * 0.12, freq, 0.34, 0.12, 'sine'));
+}
+
+export const isMuted = () => muted;
+
+export function toggle() {
+  muted = !muted;
+  if (!muted) note(0, 659.25, 0.12, 0.09, 'sine');
+  return muted;
 }

@@ -1,21 +1,27 @@
-export function makeRng(seed) {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let value = Math.imul(state ^ (state >>> 15), state | 1);
-    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-    return ((value ^ (value >>> 14)) >>> 0) / 0x100000000;
+// A small deterministic generator, so ?seed=N gives a different arrangement of the same stall on
+// every machine and the same frames for the same seed: nothing here reaches for Math.random.
+export function makeRandom(seed) {
+  let state = (Math.imul(seed | 0, 0x9e3779b1) ^ 0x5f3759df) >>> 0;
+  if (state === 0) state = 0x2545f491;
+  return function next() {
+    state ^= state << 13;
+    state >>>= 0;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    state >>>= 0;
+    return state / 0x100000000;
   };
 }
 
-export function seedJitter(plan, seed) {
-  const rng = makeRng(seed);
-  return plan.map(item => {
-    if (item.kind !== 'cloud' && item.kind !== 'bird') return item;
-    return {
-      ...item,
-      x: item.x + (rng() * 2 - 1) * 7,
-      y: item.y + (rng() * 2 - 1) * 4,
-    };
-  });
+/** Nudge each item of a plan by a couple of pixels from `random`, keeping everything on its shelf. */
+export function jitter(plan, random, amount = 3) {
+  const moved = structuredClone(plan);
+  for (const item of moved) {
+    if (item.kind === 'wall' || item.kind === 'counter' || item.kind === 'awning') continue;
+    const dx = Math.round((random() - 0.5) * 2 * amount);
+    const dy = Math.round((random() - 0.5) * 2 * amount);
+    if (typeof item.x === 'number') item.x += dx;
+    if (typeof item.y === 'number') item.y += dy;
+  }
+  return moved;
 }

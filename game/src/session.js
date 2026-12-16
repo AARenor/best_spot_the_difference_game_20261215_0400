@@ -1,87 +1,95 @@
-export const CLOCK = { perField: 38, findBonus: 5, missCost: 4, hintCost: 9, hintsPerField: 2 };
+// The rules of a run, and nothing about how it looks: three passes of one stall, a clock that starts
+// each pass at a full field's worth and is fed by finds and drained by misses and hints, and the
+// streak that rewards a clean hunt. Every function takes the run and returns what happened, so the
+// same object drives the board, the sound and the caption.
+export const RULES = {
+  secondsPerPass: 42,
+  findBonus: 5,
+  missCost: 4,
+  hintCost: 9,
+  hintsPerPass: 2,
+};
 
-function resetField(run) {
-  run.timeLeft = CLOCK.perField;
-  run.hintsLeft = CLOCK.hintsPerField;
+function resetPass(run) {
+  run.timeLeft = RULES.secondsPerPass;
+  run.hintsLeft = RULES.hintsPerPass;
   run.hintAt = null;
   run.hintUntil = 0;
   run.lastFind = null;
   run.lastFindAt = 0;
-  run.lastMiss = null;
   run.lastMissAt = 0;
-  run.fieldDoneAt = null;
+  run.passDoneAt = null;
 }
 
-export function newSession(fields) {
+export function newRun(passes) {
   const run = {
-    index: 0, fields, found: new Set(), hintsUsed: 0, misses: 0,
-    streak: 0, bestStreak: 0, won: false, lost: false, startedAt: 0,
+    index: 0,
+    passes,
+    found: new Set(),
+    hintsUsed: 0,
+    misses: 0,
+    streak: 0,
+    bestStreak: 0,
+    won: false,
+    lost: false,
+    startedAt: 0,
   };
-  resetField(run);
+  resetPass(run);
   return run;
 }
 
-export function fieldOf(run) {
-  return run.fields[run.index];
+export const passOf = (run) => run.passes[run.index];
+
+export function keyOf(run, change) {
+  return `${run.index}:${change.id}`;
 }
 
 export function foundCount(run) {
   let count = 0;
-  for (const change of fieldOf(run).changes) {
-    if (run.found.has(`${run.index}:${change.id}`)) count++;
-  }
+  for (const change of passOf(run).changes) if (run.found.has(keyOf(run, change))) count += 1;
   return count;
 }
 
-export function remaining(run) {
-  return fieldOf(run).changes.length - foundCount(run);
-}
+export const remaining = (run) => passOf(run).changes.length - foundCount(run);
 
-export function totalChanges(run) {
-  return run.fields.reduce((sum, field) => sum + field.changes.length, 0);
-}
+export const totalChanges = (run) => run.passes.reduce((sum, pass) => sum + pass.changes.length, 0);
 
-export function totalFound(run) {
-  return run.found.size;
-}
+export const totalFound = (run) => run.found.size;
 
 export function recordFind(run, change, seconds) {
-  const key = `${run.index}:${change.id}`;
-  if (!run.won && !run.lost && run.timeLeft > 0 && !run.found.has(key)) {
-    run.found.add(key);
-    run.timeLeft = Math.min(CLOCK.perField, run.timeLeft + CLOCK.findBonus);
-    run.streak++;
-    run.bestStreak = Math.max(run.bestStreak, run.streak);
-    run.lastFind = change;
-    run.lastFindAt = seconds;
-    if (run.hintAt?.id === change.id) {
-      run.hintAt = null;
-      run.hintUntil = 0;
-    }
-    const left = remaining(run);
-    if (left === 0) run.fieldDoneAt = seconds;
-    return { remaining: left, done: left === 0 };
+  const key = keyOf(run, change);
+  if (run.won || run.lost || run.timeLeft <= 0 || run.found.has(key)) return { remaining: remaining(run), done: false };
+  run.found.add(key);
+  run.timeLeft = Math.min(RULES.secondsPerPass, run.timeLeft + RULES.findBonus);
+  run.streak += 1;
+  run.bestStreak = Math.max(run.bestStreak, run.streak);
+  run.lastFind = change;
+  run.lastFindAt = seconds;
+  if (run.hintAt && run.hintAt.id === change.id) {
+    run.hintAt = null;
+    run.hintUntil = 0;
   }
   const left = remaining(run);
+  if (left === 0) run.passDoneAt = seconds;
   return { remaining: left, done: left === 0 };
 }
 
 export function recordMiss(run, seconds) {
-  if (run.won || run.lost || run.fieldDoneAt !== null || run.timeLeft <= 0) return run.timeLeft;
-  run.timeLeft = Math.max(0, run.timeLeft - CLOCK.missCost);
+  if (run.won || run.lost || run.passDoneAt !== null || run.timeLeft <= 0) return run.timeLeft;
+  run.timeLeft = Math.max(0, run.timeLeft - RULES.missCost);
   run.streak = 0;
-  run.lastMiss = ++run.misses;
+  run.misses += 1;
   run.lastMissAt = seconds;
   return run.timeLeft;
 }
 
 export function spendHint(run, seconds) {
   if (run.won || run.lost || run.hintsLeft === 0 || run.timeLeft <= 0) return null;
-  const change = fieldOf(run).changes.find(({ id }) => !run.found.has(`${run.index}:${id}`));
+  const change = passOf(run).changes.find((one) => !run.found.has(keyOf(run, one)));
   if (!change) return null;
-  run.timeLeft = Math.max(0, run.timeLeft - CLOCK.hintCost);
-  run.hintsLeft--;
-  run.hintsUsed++;
+  run.timeLeft = Math.max(0, run.timeLeft - RULES.hintCost);
+  run.hintsLeft -= 1;
+  run.hintsUsed += 1;
   run.hintAt = change;
   run.hintUntil = seconds + 3.6;
   return change;
@@ -90,7 +98,7 @@ export function spendHint(run, seconds) {
 export function tick(run, dt) {
   if (run.won) return 'won';
   if (run.lost) return 'lost';
-  if (run.fieldDoneAt === null) run.timeLeft = Math.max(0, run.timeLeft - Math.max(0, dt));
+  if (run.passDoneAt === null) run.timeLeft = Math.max(0, run.timeLeft - Math.max(0, dt));
   if (run.timeLeft === 0) {
     run.lost = true;
     return 'lost';
@@ -98,34 +106,40 @@ export function tick(run, dt) {
   return 'play';
 }
 
-export function settleField(run, seconds) {
+/** Close a cleared pass: on to the next stall light, or the run is won on the last one. */
+export function settlePass(run, seconds) {
   if (run.won) return 'won';
   if (run.lost || remaining(run) !== 0) return 'play';
-  if (run.index === run.fields.length - 1) {
-    run.fieldDoneAt ??= seconds;
+  if (run.index === run.passes.length - 1) {
+    run.passDoneAt ??= seconds;
     run.won = true;
     return 'won';
   }
-  run.index++;
-  resetField(run);
+  run.index += 1;
+  resetPass(run);
   return 'advanced';
 }
 
-export function stage(run, fieldIndex, foundIds) {
-  run.index = fieldIndex;
+/** Put the run on a given pass with a given set of its changes already found, for a staged frame. */
+export function stage(run, index, foundIds) {
+  run.index = index;
   run.found.clear();
-  run.hintsUsed = run.misses = run.streak = run.bestStreak = 0;
-  run.won = run.lost = false;
-  resetField(run);
-  for (let index = 0; index < fieldIndex; index++) {
-    for (const { id } of run.fields[index].changes) run.found.add(`${index}:${id}`);
+  run.hintsUsed = 0;
+  run.misses = 0;
+  run.streak = 0;
+  run.bestStreak = 0;
+  run.won = false;
+  run.lost = false;
+  resetPass(run);
+  for (let earlier = 0; earlier < index; earlier += 1) {
+    for (const change of run.passes[earlier].changes) run.found.add(`${earlier}:${change.id}`);
   }
-  const ids = new Set(foundIds);
-  for (const change of fieldOf(run).changes) {
-    if (!ids.has(change.id)) continue;
-    run.found.add(`${fieldIndex}:${change.id}`);
+  const wanted = new Set(foundIds);
+  for (const change of passOf(run).changes) {
+    if (!wanted.has(change.id)) continue;
+    run.found.add(keyOf(run, change));
     run.lastFind = change;
-    run.streak++;
+    run.streak += 1;
   }
   run.bestStreak = run.streak;
 }
