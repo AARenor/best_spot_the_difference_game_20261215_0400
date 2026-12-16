@@ -336,7 +336,7 @@ function stallPlan(light, c) {
     {
       id: 'lantern-east',
       kind: 'lantern',
-      x: 486,
+      x: 526,
       y: 142,
       h: 90,
       brass: c('#cf9a2f'),
@@ -407,30 +407,30 @@ function stallPlan(light, c) {
     {
       id: 'rice-sack',
       kind: 'sack',
-      x: 10,
-      y: 348,
-      w: 100,
-      h: 102,
+      x: 12,
+      y: 352,
+      w: 116,
+      h: 104,
       colour: c('#d9c9a4'),
       contents: c('#f0e3c4')
     },
     {
       id: 'tin-paprika',
       kind: 'tin',
-      x: 122,
-      y: 377,
-      w: 50,
-      h: 74,
+      x: 132,
+      y: 378,
+      w: 52,
+      h: 78,
       colour: c('#9e2b22'),
       band: c('#cf9a2f')
     },
     {
       id: 'cone-paprika',
       kind: 'cone',
-      x: 186,
+      x: 190,
       y: 312,
-      w: 132,
-      h: 140,
+      w: 138,
+      h: 144,
       colour: c('#c4401f'),
       tag: 'PAPRIKA',
       tagColour: c('#f3e4c2')
@@ -438,37 +438,27 @@ function stallPlan(light, c) {
     {
       id: 'cone-turmeric',
       kind: 'cone',
-      x: 328,
+      x: 330,
       y: 322,
-      w: 128,
-      h: 130,
+      w: 132,
+      h: 134,
       colour: c('#dfa41f'),
       tag: 'TURMERIC',
       tagColour: c('#f3e4c2')
     },
     {
-      id: 'brass-scale',
-      kind: 'scale',
-      x: 480,
-      y: 380,
-      w: 84,
-      h: 76,
-      brass: c('#cf9a2f'),
-      pan: c('#b9862a')
-    },
-    {
       id: 'bowl-ledge',
       kind: 'shelf',
-      x: 471,
-      y: 343,
-      w: 118,
+      x: 470,
+      y: 344,
+      w: 120,
       h: 12,
       colour: c(s.shelf)
     },
     {
       id: 'chilli-bowl',
       kind: 'bowl',
-      x: 500,
+      x: 499,
       y: 300,
       w: 44,
       h: 44,
@@ -487,6 +477,16 @@ function stallPlan(light, c) {
       trim: c('#e8c27a')
     },
     {
+      id: 'brass-scale',
+      kind: 'scale',
+      x: 466,
+      y: 380,
+      w: 88,
+      h: 76,
+      brass: c('#cf9a2f'),
+      pan: c('#b9862a')
+    },
+    {
       id: 'counter-drawers',
       kind: 'drawers',
       x: 14,
@@ -501,34 +501,34 @@ function stallPlan(light, c) {
     {
       id: 'stall-cloth',
       kind: 'cloth',
-      x: 310,
-      y: 464,
-      w: 114,
-      h: 114,
+      x: 312,
+      y: 466,
+      w: 118,
+      h: 112,
       colour: c('#2f6f6a'),
       edge: c('#e8dcc0')
     },
     {
-      id: 'lemon-bowl',
-      kind: 'lemons',
-      x: 14,
-      y: 458,
-      w: 104,
-      r: 14,
-      colour: c('#efc63c'),
-      bowlColour: c('#3d6b86'),
-      count: 7
-    },
-    {
       id: 'shop-cat',
       kind: 'cat',
-      x: 520,
-      y: 478,
-      r: 38,
+      x: 388,
+      y: 464,
+      r: 44,
       fur: c('#d9803a'),
       furDark: c('#b25d22'),
       stripe: c('#a34d1c'),
       tail: 1
+    },
+    {
+      id: 'lemon-bowl',
+      kind: 'lemons',
+      x: 452,
+      y: 438,
+      w: 112,
+      r: 15,
+      colour: c('#efc63c'),
+      bowlColour: c('#3d6b86'),
+      count: 7
     }
   ];
 }
