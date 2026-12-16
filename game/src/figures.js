@@ -1,20 +1,17 @@
-// The stall's brushes. A plan is an ordered array of plain objects, each naming a kind and the numbers
-// that place it; this module turns every kind into pixels in the print's own 604x596 space. Because a
-// change edits those numbers and nothing else, one painter serves both prints, and the pixel diff in
-// compare.js can measure exactly what a change did. Poster shapes, an ink outline, one shade per
-// object: at the judge sheet's scale every object must still read as a silhouette, not as texture.
+// The stall's brushes: a plan is an ordered array of plain objects, each naming a kind and the numbers
+// that place it, and this module turns every kind into pixels in the print's own 604x596 space. Because
+// a change edits those numbers and nothing else, one brush serves both prints and the pixel diff in
+// compare.js can measure exactly what a change did. Poster shapes, an ink outline, one shade per object.
 import { INK, darken, lighten, wash } from './palette.js';
 import { TYPE, chalk, roundRect, tracked, trackedWidth } from './lettering.js';
 
 const TAU = Math.PI * 2;
 
-/** Fill a rectangle; the commonest single act in the whole module. */
-function slab(ctx, x, y, w, h, fill) {
+const slab = (ctx, x, y, w, h, fill) => {
   ctx.fillStyle = fill;
   ctx.fillRect(x, y, w, h);
-}
+};
 
-/** A filled, outlined ellipse: a lid, a base, a lemon, a bulb. */
 function blob(ctx, x, y, rx, ry, fill) {
   ctx.beginPath();
   ctx.ellipse(x, y, rx, ry, 0, 0, TAU);
@@ -25,7 +22,6 @@ function blob(ctx, x, y, rx, ry, fill) {
   ctx.stroke();
 }
 
-/** A ball lit from upper left: the radial shade that makes a lemon or a lemon bowl read as round. */
 function globe(ctx, x, y, rx, ry, fill) {
   const lit = ctx.createRadialGradient(x - rx * 0.34, y - ry * 0.42, 1, x, y, Math.max(rx, ry));
   lit.addColorStop(0, lighten(fill, 0.32));
@@ -80,12 +76,8 @@ function paintSign(ctx, it) {
   ctx.lineWidth = 1.6;
   ctx.strokeStyle = wash('#ffe6ae', 0.7);
   ctx.stroke();
-  tracked(ctx, it.text, it.x + it.w / 2, it.y + it.h * 0.42, {
-    size: 29, spacing: 4, align: 'center', colour: '#ffe9b8', weight: 900,
-  });
-  tracked(ctx, it.sub, it.x + it.w / 2, it.y + it.h * 0.75, {
-    size: 11, spacing: 2.4, align: 'center', colour: '#f3c98b', font: TYPE.mono,
-  });
+  tracked(ctx, it.text, it.x + it.w / 2, it.y + it.h * 0.42, { size: 29, spacing: 4, align: 'center', colour: '#ffe9b8', weight: 900 });
+  tracked(ctx, it.sub, it.x + it.w / 2, it.y + it.h * 0.75, { size: 11, spacing: 2.4, align: 'center', colour: '#f3c98b', font: TYPE.mono });
   for (const stud of [it.x + 15, it.x + it.w - 15]) blob(ctx, stud, it.y + it.h / 2, 3.4, 3.4, '#ffd47a');
 }
 
@@ -145,10 +137,7 @@ function paintLantern(ctx, it) {
  */
 function hangOnThread(ctx, it, drawItem) {
   slab(ctx, it.x - 0.8, it.y, 1.6, it.h, it.thread ?? '#6b3a2a');
-  for (let i = 0; i < it.count; i += 1) {
-    const at = it.y + 10 + i * ((it.h - 14) / Math.max(1, it.count));
-    drawItem(at, i);
-  }
+  for (let i = 0; i < it.count; i += 1) drawItem(it.y + 10 + i * ((it.h - 14) / Math.max(1, it.count)), i);
 }
 
 /** A chilli pod hung alternately left and right of its thread. */
@@ -214,9 +203,7 @@ function paintSlate(ctx, it) {
   it.lines.forEach((line, index) => {
     let size = line.size ?? 12;
     while (size > 7 && trackedWidth(ctx, line.text, 1.1, size) > it.w - 26) size -= 1;
-    chalk(ctx, line.text, it.x + it.w / 2, it.y + 24 + index * 17, {
-      size, colour: line.colour ?? '#f4f8ef', align: 'center', spacing: 1.1,
-    });
+    chalk(ctx, line.text, it.x + it.w / 2, it.y + 24 + index * 17, { size, colour: line.colour ?? '#f4f8ef', align: 'center', spacing: 1.1 });
   });
 }
 
@@ -252,9 +239,7 @@ function paintJar(ctx, it) {
   ctx.lineWidth = 1;
   ctx.strokeStyle = wash(INK, 0.6);
   ctx.stroke();
-  tracked(ctx, it.tag, it.x + it.w / 2, it.y + it.h * 0.7, {
-    size: 7, spacing: 0.5, align: 'center', colour: '#3a2417', weight: 800,
-  });
+  tracked(ctx, it.tag, it.x + it.w / 2, it.y + it.h * 0.7, { size: 7, spacing: 0.5, align: 'center', colour: '#3a2417', weight: 800 });
 }
 
 /** A cylindrical tin: a lit left edge, a paper band round its middle and an elliptical lid. */
@@ -322,9 +307,7 @@ function paintBowl(ctx, it) {
   slab(ctx, it.x + it.w * 0.1, it.y + it.h * 0.7, it.w * 0.3, it.h * 0.5, wash(INK, 0.18));
   ctx.restore();
   blob(ctx, it.x + it.w / 2, it.y, it.w / 2, 5.2, lighten(it.contents, 0.1));
-  for (let i = 0; i < it.specks; i += 1) {
-    blob(ctx, it.x + it.w * (0.24 + i * 0.15), it.y - 1 - (i % 2) * 2.4, 2.6, 2, darken(it.contents, 0.4));
-  }
+  for (let i = 0; i < it.specks; i += 1) blob(ctx, it.x + it.w * (0.24 + i * 0.15), it.y - 1 - (i % 2) * 2.4, 2.6, 2, darken(it.contents, 0.4));
 }
 
 /** A heaped cone of ground spice with a price label pinned on its own lower third. */
@@ -364,9 +347,7 @@ function paintCone(ctx, it) {
   ctx.lineWidth = 1.8;
   ctx.strokeStyle = INK;
   ctx.stroke();
-  tracked(ctx, it.tag, it.x + it.w / 2, tagY + 12, {
-    size: 11, spacing: 1.4, align: 'center', colour: INK, weight: 900,
-  });
+  tracked(ctx, it.tag, it.x + it.w / 2, tagY + 12, { size: 11, spacing: 1.4, align: 'center', colour: INK, weight: 900 });
 }
 
 /** The brass balance: a base, an upright, a beam and two pans hanging from its ends. */
@@ -449,9 +430,7 @@ function paintDrawers(ctx, it) {
     ctx.lineWidth = 1;
     ctx.strokeStyle = wash(INK, 0.5);
     ctx.stroke();
-    for (let rule = 0; rule < 2; rule += 1) {
-      slab(ctx, dx + (wide - labelW) / 2 + 3, it.y + it.h * 0.57 + rule * 5, labelW - 6, 1.4, wash(INK, 0.45));
-    }
+    for (let rule = 0; rule < 2; rule += 1) slab(ctx, dx + (wide - labelW) / 2 + 3, it.y + it.h * 0.57 + rule * 5, labelW - 6, 1.4, wash(INK, 0.45));
     if (i !== it.missingHandle) blob(ctx, dx + wide / 2, it.y + it.h * 0.25, 6, 6, it.handle);
   }
 }
@@ -547,9 +526,7 @@ function paintLemons(ctx, it) {
   ctx.lineWidth = 2;
   ctx.strokeStyle = INK;
   ctx.stroke();
-  const places = [
-    [0.2, -0.5], [0.42, -0.86], [0.64, -0.86], [0.84, -0.5], [0.32, -0.18], [0.56, -0.2], [0.78, -0.16],
-  ];
+  const places = [[0.2, -0.5], [0.42, -0.86], [0.64, -0.86], [0.84, -0.5], [0.32, -0.18], [0.56, -0.2], [0.78, -0.16]];
   const shown = Math.max(0, Math.min(places.length, it.count ?? places.length));
   places.slice(0, shown).forEach(([sx, sy], index) => {
     const tone = index % 3 === 0 ? lighten(it.colour, 0.12) : index % 3 === 1 ? it.colour : darken(it.colour, 0.08);
