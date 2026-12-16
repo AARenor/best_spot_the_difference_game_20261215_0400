@@ -1,16 +1,24 @@
-// Serve the entry's game/ folder over http://localhost:8080 for play-testing, with the MIME types a
-// canvas game needs and no cleverness: this is a development convenience, not a web server.
-// Use it with `node serve.ts` (or `node serve.ts --port 9000`).
+// Tiny static server for the game as it is handed in.
+// Node 22 runs this file as it is: `node serve.ts` (or `node serve.ts --port 8099`).
+// Only the standard library is used, and only `game/` is ever served.
+
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Everything is served out of the repository's game/ folder, next to this file.
 const root = resolve(fileURLToPath(new URL('./game', import.meta.url)));
-const args = process.argv.slice(2);
-const at = args.indexOf('--port');
-const asked = at === -1 ? 8080 : Number(args[at + 1]);
-const port = Number.isInteger(asked) && asked > 0 && asked < 65536 ? asked : 8080;
+
+// `--port N` changes the port; anything unusable falls back to 8080.
+function readPort(): number {
+  const argv = process.argv.slice(2);
+  const at = argv.indexOf('--port');
+  const raw = at >= 0 ? argv[at + 1] : (argv.find((a) => a.startsWith('--port='))?.slice('--port='.length) ?? '8080');
+  const port = Number.parseInt(raw ?? '', 10);
+  // Keep it inside the valid TCP port range.
+  return Number.isInteger(port) && port > 0 && port <= 65535 ? port : 8080;
+}
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -26,35 +34,53 @@ const MIME: Record<string, string> = {
   '.wav': 'audio/wav',
 };
 
-createServer((request, response) => {
+const server = createServer((req, res) => {
   let pathname: string;
   try {
-    pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
+    pathname = decodeURIComponent((req.url ?? '/').split('?')[0]);
   } catch {
-    response.writeHead(400).end('bad request');
+    res.writeHead(400, { 'cache-control': 'no-store' }).end('Bad request');
     return;
   }
+
+  // A directory-looking request resolves to its index.html.
   if (pathname.endsWith('/')) pathname += 'index.html';
-  const file = resolve(join(root, normalize(pathname)));
+
+  // Normalise the request into a relative path, then resolve it under game/.
+  // A leading ".." survives, so a walk above game/ stays visible for the check below.
+  const file = resolve(join(root, normalize('./' + pathname)));
+
+  // Refuse anything that resolves outside the served folder.
   if (file !== root && !file.startsWith(root + sep)) {
-    response.writeHead(403).end('forbidden');
+    res.writeHead(403, { 'cache-control': 'no-store' }).end('Forbidden');
     return;
   }
+
   let size: number;
   try {
-    const stats = statSync(file);
-    if (!stats.isFile()) throw new Error('not a file');
-    size = stats.size;
+    const stat = statSync(file);
+    if (!stat.isFile()) throw new Error('not a file');
+    size = stat.size;
   } catch {
-    response.writeHead(404).end('not found');
+    res.writeHead(404, { 'cache-control': 'no-store' }).end('Not found');
     return;
   }
-  response.writeHead(200, {
-    'content-type': MIME[extname(file)] ?? 'application/octet-stream',
+
+  res.writeHead(200, {
+    'content-type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
     'content-length': size,
     'cache-control': 'no-store',
   });
-  createReadStream(file).pipe(response);
-}).listen(port, () => {
+
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+
+  createReadStream(file).on('error', () => res.destroy()).pipe(res);
+});
+
+const port = readPort();
+server.listen(port, () => {
   console.log(`Spice Row is served at http://localhost:${port} (game/ as it is handed in)`);
 });

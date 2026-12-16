@@ -1,134 +1,75 @@
-// The stall's voice: short synthesised notes, no audio files. The AudioContext is built on the
-// first sound asked for after the player's first input, and every call is guarded, so a browser
-// that blocks audio just plays a silent stall.
-
+// The stall's sounds, synthesised with the browser's own oscillator: a bright two-note chime for a find
+// that climbs with the streak, a dull thud for a miss, a small shimmer for a hint, a falling figure when
+// the clock runs out, and a rising one when a pass is cleared and when the run is won. No audio file is
+// loaded and nothing is fetched: a sound is only made after the player's first click or key.
 let context = null;
 let muted = false;
-let unlocked = false;
 
-function unlock() {
-  unlocked = true;
-}
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('pointerdown', unlock, { once: true, passive: true });
-  window.addEventListener('keydown', unlock, { once: true });
-}
-
-function ready() {
-  if (muted || !unlocked) return null;
-  if (!context) {
-    const Ctor = window.AudioContext || window.webkitAudioContext;
-    if (!Ctor) return null;
-    try {
-      context = new Ctor();
-    } catch {
-      context = null;
-      return null;
-    }
+function audio() {
+  if (muted) return null;
+  if (context === null) {
+    const Engine = window.AudioContext ?? window.webkitAudioContext;
+    if (!Engine) return null;
+    context = new Engine();
   }
   if (context.state === 'suspended') context.resume().catch(() => {});
   return context;
 }
 
-function note(audio, frequency, start, duration, { type = 'sine', gain = 0.1, slideTo = 0 } = {}) {
-  const at = audio.currentTime + start;
-  const osc = audio.createOscillator();
-  const amp = audio.createGain();
+/** One note: an oscillator at `freq` for `length` seconds, with an exponential tail. */
+function note(at, freq, length, gain, type = 'triangle') {
+  const engine = audio();
+  if (!engine) return;
+  const osc = engine.createOscillator();
+  const amp = engine.createGain();
+  const start = engine.currentTime + at;
   osc.type = type;
-  osc.frequency.setValueAtTime(frequency, at);
-  if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(24, slideTo), at + duration);
-  amp.gain.setValueAtTime(0.0001, at);
-  amp.gain.exponentialRampToValueAtTime(gain, at + 0.012);
-  amp.gain.exponentialRampToValueAtTime(0.0001, at + duration);
-  osc.connect(amp);
-  amp.connect(audio.destination);
-  osc.start(at);
-  osc.stop(at + duration + 0.03);
+  osc.frequency.setValueAtTime(freq, start);
+  amp.gain.setValueAtTime(0.0001, start);
+  amp.gain.exponentialRampToValueAtTime(gain, start + 0.014);
+  amp.gain.exponentialRampToValueAtTime(0.0001, start + length);
+  osc.connect(amp).connect(engine.destination);
+  osc.start(start);
+  osc.stop(start + length + 0.02);
 }
 
-function safely(play) {
-  try {
-    const audio = ready();
-    if (audio) play(audio);
-  } catch {
-    // A blocked or closed context should never disturb the board.
-  }
+/** A find: two notes, the pair rising an octave over the first four, so a streak is heard climbing. */
+export function playFind(number = 1) {
+  const lift = 1 + Math.min(4, number - 1) * 0.12;
+  note(0, 523.25 * lift, 0.12, 0.16);
+  note(0.055, 783.99 * lift, 0.26, 0.13);
 }
 
-/** A find: two notes rising, the pitch climbing with the streak. */
-export function playFind(streak = 1) {
-  safely((audio) => {
-    const step = Math.max(0, Math.min(7, Math.round(streak) - 1));
-    const root = 523.25 * 2 ** (step / 12);
-    note(audio, root, 0, 0.14, { type: 'triangle', gain: 0.09 });
-    note(audio, root * 1.5, 0.08, 0.2, { type: 'sine', gain: 0.08 });
-  });
-}
-
-/** A miss: one falling wooden thud. */
 export function playMiss() {
-  safely((audio) => {
-    note(audio, 178, 0, 0.28, { type: 'sawtooth', gain: 0.055, slideTo: 84 });
-    note(audio, 92, 0, 0.24, { type: 'sine', gain: 0.05 });
-  });
+  note(0, 146.83, 0.18, 0.15, 'sawtooth');
+  note(0.03, 110, 0.2, 0.1, 'sine');
 }
 
-/** A hint: two soft chimes, the second above the first. */
 export function playHint() {
-  safely((audio) => {
-    note(audio, 880, 0, 0.16, { type: 'sine', gain: 0.05 });
-    note(audio, 1320, 0.1, 0.22, { type: 'sine', gain: 0.04 });
-  });
+  note(0, 880, 0.1, 0.08, 'sine');
+  note(0.07, 1174.66, 0.16, 0.07, 'sine');
 }
 
-/** A clock tick for the last seconds of a pass; quiet and short. */
-export function playTick(second = 0) {
-  safely((audio) => {
-    const high = Math.abs(Math.round(second)) % 2 === 0;
-    note(audio, high ? 1240 : 990, 0, 0.035, { type: 'square', gain: 0.018 });
-  });
+export function playTick(second) {
+  note(0, second % 2 ? 392 : 349.23, 0.07, 0.07, 'sine');
 }
 
-/** The pass is cleared: three notes walking up. */
 export function playFieldEnd() {
-  safely((audio) => {
-    [392, 523.25, 659.25].forEach((frequency, i) => {
-      note(audio, frequency, i * 0.11, 0.3, { type: 'triangle', gain: 0.07 });
-    });
-  });
+  [523.25, 659.25, 783.99].forEach((freq, index) => note(index * 0.09, freq, 0.3, 0.12));
 }
 
-/** The last pass fell: a short rising fanfare. */
 export function playWin() {
-  safely((audio) => {
-    [523.25, 659.25, 783.99, 1046.5].forEach((frequency, i) => {
-      note(audio, frequency, i * 0.13, 0.42, { type: 'triangle', gain: 0.08 });
-    });
-    note(audio, 261.63, 0.52, 0.7, { type: 'sine', gain: 0.06 });
-  });
+  [523.25, 659.25, 783.99, 1046.5].forEach((freq, index) => note(index * 0.1, freq, 0.44, 0.14));
 }
 
-/** The clock ran out: three notes walking down. */
 export function playLost() {
-  safely((audio) => {
-    [329.63, 261.63, 196].forEach((frequency, i) => {
-      note(audio, frequency, i * 0.16, 0.4, { type: 'sawtooth', gain: 0.045 });
-    });
-  });
+  [392, 329.63, 261.63].forEach((freq, index) => note(index * 0.12, freq, 0.34, 0.12, 'sine'));
 }
 
-/** Whether the stall is currently silent. */
-export function isMuted() {
-  return muted;
-}
+export const isMuted = () => muted;
 
-/** Flip the mute and report the new state. */
 export function toggle() {
   muted = !muted;
-  if (!muted) {
-    const audio = ready();
-    if (audio) audio.resume().catch(() => {});
-  }
+  if (!muted) note(0, 659.25, 0.12, 0.09, 'sine');
   return muted;
 }

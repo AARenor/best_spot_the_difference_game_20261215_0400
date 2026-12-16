@@ -1,273 +1,480 @@
-// The chrome around the prints: the board, the two cream frames, the changes-left card, the
-// nameplate with its ladder of passes, the draining clock, the chip row, one line of feedback and
-// the hint card. It reads the run and never changes it.
+// hud.js — the chrome around the prints: the board, the two cream frames, the
+// header cards (changes left, nameplate and its three-pass ladder, the draining
+// clock), the chip row, the one feedback line, the hint card, the pass-clear
+// seal and the hit test for the hint card. Nothing here draws inside a print.
 
-import { INK, UI, wash, mix } from './palette.js';
-import { roundRect, tracked, trackedWidth, TYPE } from './lettering.js';
-import {
-  BOARD, CHIPS, CLOCK, COUNTER, HINT, PANEL, PANELS, PLATE, STATUS,
-} from './layout.js';
-import {
-  RULES, keyOf, passOf, remaining, totalChanges, totalFound,
-} from './session.js';
+import { BOARD, CHIPS, CLOCK, COUNTER, HINT, PANEL, PANELS, PLATE, STATUS } from './layout.js';
+import { RULES, totalChanges } from './session.js';
+import { CHALK, INK, UI, wash } from './palette.js';
+import { TYPE, roundRect, tracked } from './lettering.js';
 
-const TAU = Math.PI * 2;
-const CREAM = '#fff4dc';
-const DARK = '#10202a';
+const GOLD = UI.gold;
+const CORAL = UI.coral;
+const GREEN = UI.green;
+const CREAM = UI.panel;
 
-/** A rounded card with a hairline rule, the shape every piece of chrome sits in. */
+/** Keep a number between low and high. */
+function clamp(value, low, high) {
+  return value < low ? low : value > high ? high : value;
+}
+
+/** The key a change is stored under in the run's found set. */
+function keyFor(run, change) {
+  return `${run.index}:${change.id}`;
+}
+
+/** The changes of the run's current pass that are still unfound. */
+function stillHidden(run) {
+  const pass = run.passes[run.index];
+  if (!pass) return [];
+  return pass.changes.filter((change) => !run.found.has(keyFor(run, change)));
+}
+
+/** A card with a dark fill, a soft rule and a warm top edge. */
 function card(ctx, rect, fill = UI.card) {
   roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 9);
   ctx.fillStyle = fill;
   ctx.fill();
-  ctx.lineWidth = 1.2;
-  ctx.strokeStyle = wash(UI.rule, 0.9);
+  ctx.strokeStyle = UI.rule;
+  ctx.lineWidth = 1;
   ctx.stroke();
-}
-
-/** Shorten `text` until it fits `max` pixels at this size and spacing. */
-function fit(ctx, text, max, size, weight, spacing) {
   ctx.save();
-  ctx.font = `${weight} ${size}px ${TYPE.sans}`;
-  if (trackedWidth(ctx, text, spacing) <= max) {
-    ctx.restore();
-    return text;
-  }
-  let cut = text;
-  while (cut.length > 1 && trackedWidth(ctx, `${cut}…`, spacing) > max) cut = cut.slice(0, -1);
+  ctx.beginPath();
+  ctx.moveTo(rect.x + 10, rect.y + 3.5);
+  ctx.lineTo(rect.x + rect.w - 10, rect.y + 3.5);
+  ctx.strokeStyle = wash(CHALK, 0.12);
+  ctx.lineWidth = 1;
+  ctx.stroke();
   ctx.restore();
-  return `${cut.trimEnd()}…`;
 }
 
-/** Everything outside the prints: the board, the frames, the four cards, the chips and the clock. */
+/** One print's cream mount, with a soft shadow and an ink edge. */
+function frame(ctx, panel) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetY = 7;
+  roundRect(ctx, panel.x - 9, panel.y - 9, PANEL.w + 18, PANEL.h + 18, 5);
+  ctx.fillStyle = CREAM;
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  roundRect(ctx, panel.x - 9, panel.y - 9, PANEL.w + 18, PANEL.h + 18, 5);
+  ctx.strokeStyle = wash(INK, 0.7);
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  roundRect(ctx, panel.x - 3.5, panel.y - 3.5, PANEL.w + 7, PANEL.h + 7, 2);
+  ctx.fillStyle = wash(INK, 0.22);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** The changes-left card: the figure, its caption and the two running totals. */
+function leftCard(ctx, run, view) {
+  const rect = COUNTER;
+  card(ctx, rect);
+  const hidden = stillHidden(run).length;
+  const pass = run.passes[run.index];
+  const total = pass ? pass.changes.length : 0;
+  const found = total - hidden;
+  const colour = hidden === 0 ? GREEN : CORAL;
+  ctx.save();
+  ctx.font = `700 56px ${TYPE.sans}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const figure = String(hidden);
+  ctx.fillStyle = wash(colour, 0.22);
+  ctx.fillText(figure, rect.x + 12, rect.y + rect.h / 2 + 2);
+  ctx.fillStyle = colour;
+  ctx.fillText(figure, rect.x + 11, rect.y + rect.h / 2 + 1);
+  const numberWidth = ctx.measureText(figure).width;
+  const textX = rect.x + 18 + numberWidth;
+  tracked(ctx, 'CHANGES LEFT', textX, rect.y + 20, {
+    size: 10,
+    weight: 700,
+    spacing: 1.8,
+    colour: UI.soft,
+    align: 'left',
+  });
+  ctx.font = `700 13px ${TYPE.sans}`;
+  ctx.fillStyle = CHALK;
+  ctx.fillText(`${found} OF ${total} FOUND`, textX, rect.y + 41);
+  tracked(ctx, 'ON THIS PASS', textX, rect.y + 59, {
+    size: 9,
+    weight: 700,
+    spacing: 1.6,
+    colour: UI.dim,
+    align: 'left',
+  });
+  ctx.restore();
+}
+
+/** The nameplate: the pass's title, its kicker and the three-pass ladder. */
+function plate(ctx, run, view) {
+  const rect = PLATE;
+  card(ctx, rect, '#152437');
+  const pass = run.passes[run.index];
+  const title = (pass && pass.title) || 'Spice Row';
+  ctx.save();
+  ctx.font = `700 30px ${TYPE.sans}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  let size = 30;
+  while (ctx.measureText(title).width > rect.w - 34 && size > 18) {
+    size -= 1;
+    ctx.font = `700 ${size}px ${TYPE.sans}`;
+  }
+  ctx.fillStyle = CHALK;
+  ctx.fillText(title, rect.x + 17, rect.y + 27);
+  ctx.restore();
+  tracked(ctx, (pass && pass.kicker) || '', rect.x + 18, rect.y + 49, {
+    size: 10,
+    weight: 700,
+    spacing: 1.7,
+    colour: GOLD,
+    align: 'left',
+  });
+  // the ladder: a step per pass, green once cleared, gold on this pass
+  const gap = 8;
+  const stepW = (rect.w - 34 - gap * 2) / 3;
+  const stepH = 20;
+  const top = rect.y + rect.h - stepH - 9;
+  run.passes.forEach((item, index) => {
+    const x = rect.x + 17 + index * (stepW + gap);
+    const cleared = run.won || index < run.index;
+    const current = !run.won && index === run.index;
+    const fill = cleared ? GREEN : current ? GOLD : '#26374a';
+    const ink = cleared || current ? INK : UI.soft;
+    roundRect(ctx, x, top, stepW, stepH, 5);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (!cleared && !current) {
+      ctx.strokeStyle = UI.rule;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    tracked(ctx, `${index + 1} · ${item.changes.length}`, x + stepW / 2, top + stepH / 2 + 0.5, {
+      size: 10.5,
+      weight: 700,
+      spacing: 1.2,
+      colour: ink,
+      align: 'center',
+    });
+  });
+}
+
+/** The clock: seconds left inside a draining ring, the find bonus, the miss cost and the hints left. */
+function clockCard(ctx, run, seconds) {
+  const rect = CLOCK;
+  card(ctx, rect);
+  const left = Math.max(0, seconds);
+  const share = clamp(left / RULES.secondsPerPass, 0, 1);
+  const urgent = left < 12 && !run.won;
+  const pulse = urgent ? 0.84 + 0.16 * Math.abs(Math.sin(seconds * 3.1)) : 1;
+  const colour = urgent ? CORAL : GOLD;
+  const cx = rect.x + 42;
+  const cy = rect.y + rect.h / 2;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 28, 0, Math.PI * 2);
+  ctx.strokeStyle = '#25384c';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share);
+  ctx.strokeStyle = wash(colour, pulse);
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.restore();
+  ctx.save();
+  const digits = String(Math.ceil(left));
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 25px ${TYPE.mono}`;
+  ctx.fillStyle = wash(colour, pulse);
+  const w = ctx.measureText(digits).width;
+  ctx.fillText(digits, cx - 3, cy + 1);
+  ctx.font = `700 10px ${TYPE.sans}`;
+  ctx.fillStyle = wash(colour, 0.8 * pulse);
+  ctx.fillText('s', cx - 3 + w / 2 + 5, cy - 6);
+  ctx.restore();
+  const x = rect.x + 82;
+  tracked(ctx, 'SECONDS LEFT', x, rect.y + 17, {
+    size: 9,
+    weight: 700,
+    spacing: 1.6,
+    colour: UI.soft,
+    align: 'left',
+  });
+  ctx.save();
+  ctx.font = `700 11px ${TYPE.sans}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = wash(GREEN, 0.95);
+  ctx.fillText(`+${RULES.findBonus}s a find`, x, rect.y + 35);
+  ctx.fillStyle = wash(CORAL, 0.95);
+  ctx.fillText(`-${RULES.missCost}s a miss`, x + 88, rect.y + 35);
+  ctx.fillStyle = GOLD;
+  ctx.fillText(`${run.hintsLeft} HINT${run.hintsLeft === 1 ? '' : 'S'}`, x, rect.y + 53);
+  ctx.font = `700 10px ${TYPE.sans}`;
+  ctx.fillStyle = UI.dim;
+  ctx.fillText('[H]', x + 62, rect.y + 53.5);
+  ctx.restore();
+}
+
+/** The gold banner that stands in for the chip row before a run and after it ends; the words turn coral on a loss. */
+function banner(ctx, text, tone) {
+  const rect = CHIPS;
+  roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 8);
+  ctx.fillStyle = wash(GOLD, 0.18);
+  ctx.fill();
+  ctx.strokeStyle = GOLD;
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  tracked(ctx, text, rect.x + rect.w / 2, rect.y + rect.h / 2 + 0.5, {
+    size: 13,
+    weight: 700,
+    spacing: 2.4,
+    colour: tone === 'bad' ? CORAL : GOLD,
+    align: 'center',
+  });
+}
+
+/** One chip per change of this pass: coral with its number when found, a dark rule when not. */
+function chips(ctx, run, view) {
+  const rect = CHIPS;
+  const pass = run.passes[run.index];
+  if (!pass) return;
+  const list = pass.changes;
+  const gap = list.length > 8 ? 5 : 7;
+  const width = (rect.w - gap * (list.length - 1)) / list.length;
+  const height = 32;
+  const top = rect.y + (rect.h - height) / 2;
+  list.forEach((change, index) => {
+    const x = rect.x + index * (width + gap);
+    const found = run.found.has(keyFor(run, change));
+    roundRect(ctx, x, top, width, height, 6);
+    ctx.fillStyle = found ? wash(CORAL, 0.94) : '#243a52';
+    ctx.fill();
+    ctx.strokeStyle = found ? wash(CHALK, 0.5) : '#43607e';
+    ctx.lineWidth = found ? 1 : 1.2;
+    ctx.stroke();
+    if (found) {
+      const badge = String(change.number != null ? change.number : index + 1);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x + 17, top + height / 2, 9.5, 0, Math.PI * 2);
+      ctx.fillStyle = wash(INK, 0.28);
+      ctx.fill();
+      ctx.font = `700 11.5px ${TYPE.sans}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = CHALK;
+      ctx.fillText(badge, x + 17, top + height / 2 + 0.5);
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x + width - 24, top + height / 2);
+      ctx.lineTo(x + width - 17, top + height / 2 + 6);
+      ctx.lineTo(x + width - 8, top + height / 2 - 6);
+      ctx.strokeStyle = CHALK;
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x + width / 2 - 18, top + height / 2);
+      ctx.lineTo(x + width / 2 + 18, top + height / 2);
+      ctx.strokeStyle = wash('#8fa6c2', 0.7);
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.restore();
+    }
+  });
+}
+
+/** The line under the chips: the last find and its streak, or how many misses this run has taken. */
+function feedback(ctx, run, view) {
+  const rect = STATUS;
+  let line = '';
+  const last = run.lastFind;
+  if (last && typeof last === 'object' && last.label) {
+    line = `FOUND · ${last.label}`;
+  }
+  if (line && run.streak > 1) line += `  ·  STREAK ${run.streak}`;
+  if (!line && run.misses > 0) line = `${run.misses} MISS${run.misses === 1 ? '' : 'ES'} — a miss costs time`;
+  if (!line) {
+    const hidden = stillHidden(run).length;
+    const ready = view && view.phase === 'ready';
+    if (ready) line = `THREE PRINTS · ${totalChanges(run)} CHANGES · THE CLOCK STARTS ON YOUR FIRST SEARCH`;
+    else if (hidden > 0) line = `${hidden} STILL HIDDEN IN THIS PRINT`;
+    else line = 'THIS PRINT IS CLEAR';
+  }
+  ctx.save();
+  ctx.font = `700 12px ${TYPE.sans}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = line ? wash(CHALK, 0.86) : UI.dim;
+  ctx.fillText(line, rect.x + 2, rect.y + rect.h / 2);
+  if (run.bestStreak > 1) {
+    tracked(ctx, `BEST STREAK ${run.bestStreak}`, rect.x + rect.w - 2, rect.y + rect.h / 2, {
+      size: 9.5,
+      weight: 700,
+      spacing: 1.5,
+      colour: UI.dim,
+      align: 'right',
+    });
+  }
+  ctx.restore();
+}
+
+/** The hint card: how many hints are left, what one costs, and the key help. */
+function hintCard(ctx, run, view) {
+  const rect = HINT;
+  const hover = view && view.hoverHint;
+  const ready = run.hintsLeft > 0 && !run.won && !run.lost;
+  const edge = ready ? (hover ? CHALK : GOLD) : UI.rule;
+  roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 9);
+  ctx.fillStyle = ready ? '#22344a' : '#182738';
+  ctx.fill();
+  ctx.strokeStyle = edge;
+  ctx.lineWidth = hover && ready ? 2 : 1.2;
+  ctx.stroke();
+  ctx.save();
+  tracked(ctx, 'HINT', rect.x + 16, rect.y + 27, {
+    size: 13,
+    weight: 700,
+    spacing: 2.2,
+    colour: ready ? GOLD : UI.soft,
+    align: 'left',
+  });
+  ctx.font = `700 10.5px ${TYPE.sans}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  roundRect(ctx, rect.x + 64, rect.y + 17, 26, 20, 5);
+  ctx.fillStyle = ready ? wash(GOLD, 0.18) : '#22323f';
+  ctx.fill();
+  ctx.strokeStyle = ready ? GOLD : UI.rule;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = ready ? GOLD : UI.dim;
+  ctx.fillText('[H]', rect.x + 77, rect.y + 27.5);
+  ctx.font = `700 19px ${TYPE.sans}`;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = ready ? CHALK : UI.dim;
+  ctx.fillText(`${run.hintsLeft}`, rect.x + rect.w - 18, rect.y + 26.5);
+  ctx.restore();
+  tracked(ctx, `RINGS THE NEXT CHANGE · COSTS ${RULES.hintCost}s`, rect.x + 16, rect.y + 50, {
+    size: 9,
+    weight: 700,
+    spacing: 1.2,
+    colour: UI.soft,
+    align: 'left',
+  });
+  tracked(ctx, 'ARROWS PROBE · SPACE SEARCH · R RESTART · M MUTE', rect.x + 16, rect.y + 70, {
+    size: 7.6,
+    weight: 700,
+    spacing: 0.55,
+    colour: UI.dim,
+    align: 'left',
+  });
+}
+
+/** Fill the board and draw the whole frame of chrome: header cards, both mounts, chips or banner, feedback. */
 export function drawHud(ctx, run, view, seconds) {
+  const clock = Number.isFinite(seconds) ? seconds : run.timeLeft;
   ctx.save();
   ctx.fillStyle = UI.board;
   ctx.fillRect(0, 0, BOARD.w, BOARD.h);
-  const halo = ctx.createRadialGradient(BOARD.w / 2, BOARD.h * 0.42, 60, BOARD.w / 2, BOARD.h * 0.42, 800);
-  halo.addColorStop(0, wash('#7c93ad', 0.18));
-  halo.addColorStop(1, wash('#0b141d', 0));
-  ctx.fillStyle = halo;
+  const glow = ctx.createRadialGradient(BOARD.w / 2, 220, 120, BOARD.w / 2, 340, 780);
+  glow.addColorStop(0, wash('#7c4a2c', 0.16));
+  glow.addColorStop(1, wash('#0b1017', 0.34));
+  ctx.fillStyle = glow;
   ctx.fillRect(0, 0, BOARD.w, BOARD.h);
-  ctx.restore();
-
-  for (const panel of PANELS) {
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
-    ctx.shadowBlur = 22;
-    ctx.shadowOffsetY = 8;
-    roundRect(ctx, panel.x - 11, panel.y - 11, PANEL.w + 22, PANEL.h + 22, 10);
-    ctx.fillStyle = '#f6ead2';
-    ctx.fill();
-    ctx.restore();
-    roundRect(ctx, panel.x - 11, panel.y - 11, PANEL.w + 22, PANEL.h + 22, 10);
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = wash(INK, 0.55);
-    ctx.stroke();
-    roundRect(ctx, panel.x - 2.5, panel.y - 2.5, PANEL.w + 5, PANEL.h + 5, 3);
-    ctx.lineWidth = 1.4;
-    ctx.strokeStyle = wash(INK, 0.35);
-    ctx.stroke();
-  }
-
-  const pass = passOf(run);
-  const left = remaining(run);
-
-  // Changes left, and how much of the whole stall is done.
-  card(ctx, COUNTER);
-  const number = String(Math.max(0, left));
-  const numberWidth = tracked(ctx, number, COUNTER.x + 18, COUNTER.y + 40, {
-    size: 56, weight: 800, spacing: 0, colour: left === 0 ? UI.green : UI.coral, align: 'left',
-  });
-  const column = COUNTER.x + 20 + numberWidth + 14;
-  tracked(ctx, 'CHANGES LEFT', column, COUNTER.y + 23, {
-    size: 11, weight: 700, spacing: 1.8, colour: UI.soft,
-  });
-  tracked(ctx, `${totalFound(run)} OF ${totalChanges(run)} FOUND`, column, COUNTER.y + 42, {
-    size: 12, weight: 700, spacing: 1.1, colour: CREAM,
-  });
-  tracked(ctx, 'ON THIS PASS', column, COUNTER.y + 59, {
-    size: 9, weight: 700, spacing: 1.6, colour: UI.dim,
-  });
-
-  // The nameplate: the hour's title, its kicker and the ladder of passes under it.
-  card(ctx, PLATE);
-  tracked(ctx, pass.title, PLATE.x + 18, PLATE.y + 28, {
-    size: 30, weight: 700, spacing: 1.1, colour: CREAM,
-  });
-  tracked(ctx, pass.kicker, PLATE.x + 19, PLATE.y + 50, {
-    size: 10, weight: 700, spacing: 2.2, colour: UI.gold,
-  });
-  const steps = run.passes.length;
-  const stepW = Math.min(150, (PLATE.w - 36 - (steps - 1) * 8) / steps);
-  for (let i = 0; i < steps; i += 1) {
-    const sx = PLATE.x + 18 + i * (stepW + 8);
-    const sy = PLATE.y + 60;
-    const cleared = run.won || i < run.index;
-    const current = !run.won && i === run.index;
-    roundRect(ctx, sx, sy, stepW, 16, 4);
-    ctx.fillStyle = cleared ? UI.green : current ? UI.gold : wash(UI.rule, 0.55);
-    ctx.fill();
-    if (!cleared && !current) {
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = wash(UI.soft, 0.5);
-      ctx.stroke();
-    }
-    tracked(ctx, `${i + 1} · ${run.passes[i].changes.length}`, sx + 8, sy + 8.5, {
-      size: 9, weight: 800, spacing: 1.1, colour: cleared || current ? DARK : UI.soft,
-    });
-  }
-
-  // The clock: a ring draining with the pass, the seconds inside it.
-  card(ctx, CLOCK);
-  const cx = CLOCK.x + 44;
-  const cy = CLOCK.y + CLOCK.h / 2;
-  const radius = 27;
-  const fraction = Math.max(0, Math.min(1, run.timeLeft / RULES.secondsPerPass));
-  const urgent = view.phase === 'play' && run.timeLeft <= 12;
-  const pulse = urgent ? 0.55 + 0.45 * Math.abs(Math.sin(seconds * 5.4)) : 1;
+  PANELS.forEach((panel) => frame(ctx, panel));
+  ctx.save();
+  ctx.strokeStyle = wash(UI.rule, 0.9);
+  ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, TAU);
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = wash(UI.rule, 0.85);
+  ctx.moveTo(24, 98.5);
+  ctx.lineTo(1256, 98.5);
   ctx.stroke();
-  if (fraction > 0.001) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, -Math.PI / 2, -Math.PI / 2 + TAU * fraction);
-    ctx.lineWidth = 5;
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = urgent ? wash(UI.coral, pulse) : UI.gold;
-    ctx.stroke();
-  }
-  tracked(ctx, String(Math.max(0, Math.ceil(run.timeLeft))), cx, cy + 1, {
-    size: 25, weight: 800, spacing: 0, colour: urgent ? UI.coral : CREAM, align: 'center',
-  });
-  tracked(ctx, '+5s a find · -4s a miss', CLOCK.x + 84, CLOCK.y + 24, {
-    size: 10, weight: 700, spacing: 1.2, colour: UI.soft,
-  });
-  tracked(ctx, `${run.hintsLeft} HINT${run.hintsLeft === 1 ? '' : 'S'} LEFT`, CLOCK.x + 84, CLOCK.y + 43, {
-    size: 11, weight: 800, spacing: 1.4, colour: run.hintsLeft ? UI.gold : UI.dim,
-  });
-  tracked(ctx, 'THE CLOCK RUNS THE PASS', CLOCK.x + 84, CLOCK.y + 60, {
-    size: 9, weight: 700, spacing: 1.4, colour: UI.dim,
-  });
-
-  // The chip row: one chip a change on this pass, or the banner when no pass is being played.
-  if (view.phase === 'start' || view.phase === 'won' || view.phase === 'lost') {
-    const message = view.phase === 'start'
-      ? 'CLICK EITHER PRINT TO BEGIN · SPACE STARTS TOO'
-      : view.phase === 'won'
-        ? `ALL ${totalChanges(run)} DIFFERENCES FOUND · R PLAYS IT AGAIN`
-        : `THE CLOCK RAN OUT · ${totalFound(run)} OF ${totalChanges(run)} FOUND · R TO TRY AGAIN`;
-    roundRect(ctx, CHIPS.x, CHIPS.y + 3, CHIPS.w, CHIPS.h - 6, 8);
-    ctx.fillStyle = UI.gold;
-    ctx.fill();
-    ctx.lineWidth = 1.4;
-    ctx.strokeStyle = wash(INK, 0.5);
-    ctx.stroke();
-    tracked(ctx, message, CHIPS.x + CHIPS.w / 2, CHIPS.y + CHIPS.h / 2, {
-      size: 12, weight: 800, spacing: 2.2, colour: '#20180c', align: 'center',
-    });
+  ctx.restore();
+  leftCard(ctx, run, view);
+  plate(ctx, run, view);
+  clockCard(ctx, run, clock);
+  if (run.won) {
+    banner(ctx, 'ALL THREE PRINTS CLEARED · R TO PLAY AGAIN', 'good');
+  } else if (run.lost) {
+    banner(ctx, 'THE LAMPS ARE OUT · R TO TRY AGAIN', 'bad');
+  } else if (view && view.phase === 'ready') {
+    banner(ctx, 'CLICK A DIFFERENCE ON EITHER PRINT TO BEGIN', 'good');
   } else {
-    const count = pass.changes.length;
-    const gap = 8;
-    const chipW = count ? Math.min(120, (CHIPS.w - (count - 1) * gap) / count) : 0;
-    const chipH = 30;
-    for (let i = 0; i < count; i += 1) {
-      const change = pass.changes[i];
-      const foundIt = run.found.has(keyOf(run, change));
-      const x = CHIPS.x + i * (chipW + gap);
-      const y = CHIPS.y + (CHIPS.h - chipH) / 2;
-      roundRect(ctx, x, y, chipW, chipH, 8);
-      ctx.fillStyle = foundIt ? UI.coral : wash(UI.card, 0.95);
-      ctx.fill();
-      ctx.lineWidth = 1.2;
-      ctx.strokeStyle = foundIt ? wash('#ffffff', 0.35) : wash(UI.rule, 0.9);
-      ctx.stroke();
-      if (foundIt) {
-        tracked(ctx, String(change.number), x + chipW / 2, y + chipH / 2 + 0.5, {
-          size: 13, weight: 800, spacing: 1.2, colour: '#fff7e6', align: 'center',
-        });
-      } else {
-        ctx.fillStyle = wash(UI.soft, 0.35);
-        ctx.fillRect(x + 12, y + chipH / 2 - 1, Math.max(6, chipW - 24), 2);
-        tracked(ctx, String(change.number), x + chipW - 11, y + chipH / 2 + 0.5, {
-          size: 9, weight: 700, spacing: 0, colour: UI.dim, align: 'right',
-        });
-      }
-    }
+    chips(ctx, run, view);
   }
-
-  // One line of feedback under the chips.
-  let line;
-  if (view.phase === 'won') {
-    line = `EVERY DIFFERENCE FOUND IN ALL THREE PASSES · BEST STREAK ${run.bestStreak}`;
-  } else if (view.phase === 'lost') {
-    line = `THE CLOCK RAN OUT ON ${pass.title.toUpperCase()} · PRESS R TO TRY AGAIN`;
-  } else if (run.lastFind && run.lastFindAt >= run.lastMissAt) {
-    line = `${run.lastFind.label} · STREAK ${run.streak}`;
-  } else if (run.misses > 0) {
-    line = `MISSES ${run.misses} · NOTHING WAS THERE · THE CLOCK IS RUNNING`;
-  } else {
-    line = 'CLICK A DIFFERENCE ON EITHER PRINT · ARROWS WALK THE PROBE';
-  }
-  tracked(ctx, fit(ctx, line, STATUS.w, 11, 700, 0.9), STATUS.x + 2, STATUS.y + STATUS.h / 2, {
-    size: 11, weight: 700, spacing: 0.9, colour: view.phase === 'lost' ? UI.coral : UI.soft,
-  });
-
-  // The hint card, and the keys under it.
-  card(ctx, HINT, view.hoverHint ? mix(UI.card, UI.gold, 0.16) : UI.card);
-  tracked(ctx, `HINT [H] ${run.hintsLeft}`, HINT.x + 16, HINT.y + 22, {
-    size: 14, weight: 800, spacing: 1.6, colour: run.hintsLeft ? UI.gold : UI.dim,
-  });
-  tracked(ctx, `rings the next change · costs ${RULES.hintCost}s`, HINT.x + 16, HINT.y + 41, {
-    size: 10, weight: 600, spacing: 0.8, colour: UI.soft,
-  });
-  tracked(ctx, 'ARROWS MOVE · SPACE SEARCHES', HINT.x + 16, HINT.y + 59, {
-    size: 9, weight: 700, spacing: 1.2, colour: UI.dim,
-  });
-  tracked(ctx, `R RESTARTS · M ${view.muted ? 'UNMUTES' : 'MUTES'}`, HINT.x + 16, HINT.y + 74, {
-    size: 9, weight: 700, spacing: 1.2, colour: UI.dim,
-  });
+  feedback(ctx, run, view);
+  hintCard(ctx, run, view);
+  ctx.restore();
 }
 
-/** The gold seal laid over both prints when a pass has just been cleared. */
+/** The gold seal laid over both prints when a pass is cleared and the next is being dealt. */
 export function drawPassClear(ctx, run) {
-  const pass = passOf(run);
   const cx = BOARD.w / 2;
   const cy = 396;
-  const radius = 86;
   ctx.save();
-  const scrim = ctx.createRadialGradient(cx, cy, radius * 0.6, cx, cy, radius * 3.6);
-  scrim.addColorStop(0, wash(UI.gold, 0.18));
-  scrim.addColorStop(1, wash('#0b141d', 0));
-  ctx.fillStyle = scrim;
-  ctx.fillRect(0, 0, BOARD.w, BOARD.h);
+  ctx.translate(cx, cy);
+  ctx.scale(0.96, 0.96);
+  ctx.rotate(-0.05);
   ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, TAU);
-  ctx.fillStyle = wash('#221a10', 0.92);
+  ctx.arc(0, 0, 96, 0, Math.PI * 2);
+  ctx.fillStyle = wash('#22180f', 0.32);
   ctx.fill();
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = UI.gold;
+  ctx.beginPath();
+  ctx.arc(0, 0, 90, 0, Math.PI * 2);
+  ctx.fillStyle = wash(GOLD, 0.96);
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = wash(INK, 0.65);
   ctx.stroke();
   ctx.beginPath();
-  ctx.arc(cx, cy, radius - 9, 0, TAU);
+  ctx.arc(0, 0, 78, 0, Math.PI * 2);
+  ctx.strokeStyle = wash(INK, 0.5);
   ctx.lineWidth = 1.4;
-  ctx.strokeStyle = wash(UI.gold, 0.7);
   ctx.stroke();
-  tracked(ctx, 'PASS CLEARED', cx, cy - 12, {
-    size: 19, weight: 800, spacing: 2.6, colour: UI.gold, align: 'center',
+  ctx.save();
+  ctx.rotate(0.05);
+  tracked(ctx, 'PASS', 0, -22, {
+    size: 15,
+    weight: 700,
+    spacing: 4,
+    colour: wash(INK, 0.8),
+    align: 'center',
   });
-  tracked(ctx, `${run.index + 1} OF ${run.passes.length}`, cx, cy + 10, {
-    size: 11, weight: 700, spacing: 1.8, colour: CREAM, align: 'center',
+  tracked(ctx, 'CLEARED', 0, 4, {
+    size: 24,
+    weight: 700,
+    spacing: 2.4,
+    colour: INK,
+    align: 'center',
   });
-  tracked(ctx, fit(ctx, pass.title.toUpperCase(), radius * 1.7, 9, 700, 1.4), cx, cy + 32, {
-    size: 9, weight: 700, spacing: 1.4, colour: UI.soft, align: 'center',
+  const next = run.passes[run.index + 1];
+  tracked(ctx, next ? 'THE NEXT PRINT IS WAITING' : 'THAT WAS THE LAST PRINT', 0, 34, {
+    size: 8.4,
+    weight: 700,
+    spacing: 1.4,
+    colour: wash(INK, 0.72),
+    align: 'center',
   });
+  ctx.restore();
   ctx.restore();
 }
 
-/** Whether a board point is on the hint card. */
+/** Whether a board point falls on the hint card, so a click there spends a hint instead of searching. */
 export function hitHint(x, y) {
-  return x >= HINT.x - 4 && x <= HINT.x + HINT.w + 4 && y >= HINT.y - 4 && y <= HINT.y + HINT.h + 4;
+  return x >= HINT.x && x <= HINT.x + HINT.w && y >= HINT.y && y <= HINT.y + HINT.h;
 }

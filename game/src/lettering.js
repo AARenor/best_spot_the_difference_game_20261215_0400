@@ -1,38 +1,45 @@
-// Type for the board and the prints. Three helpers: text drawn with extra letter spacing, a rounded
-// rectangle, and chalk writing on slate. No font file ships with the stall; it leans on the grotesque
-// every desktop browser already has.
+// Type for the board and the prints. One helper draws text with letter spacing, one draws a rounded
+// rectangle, one measures a tracked line so a label can be fitted to its card, and one draws chalk on
+// a slate. No font file is loaded: the stall uses the desktop's own grotesque and mono.
 export const TYPE = {
   sans: '"Trebuchet MS", "DejaVu Sans", "Verdana", sans-serif',
   mono: '"DejaVu Sans Mono", "Menlo", "Consolas", monospace',
 };
 
+/** Build a rounded-rectangle path on the context; the caller fills or strokes it. */
 export function roundRect(ctx, x, y, w, h, r) {
-  const corner = Math.max(0, Math.min(r, Math.min(w, h) / 2));
+  const radius = Math.max(0, Math.min(r, Math.min(w, h) / 2));
   const right = x + w;
   const bottom = y + h;
   ctx.beginPath();
-  ctx.moveTo(x + corner, y);
-  ctx.lineTo(right - corner, y);
-  ctx.quadraticCurveTo(right, y, right, y + corner);
-  ctx.lineTo(right, bottom - corner);
-  ctx.quadraticCurveTo(right, bottom, right - corner, bottom);
-  ctx.lineTo(x + corner, bottom);
-  ctx.quadraticCurveTo(x, bottom, x, bottom - corner);
-  ctx.lineTo(x, y + corner);
-  ctx.quadraticCurveTo(x, y, x + corner, y);
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(right - radius, y);
+  ctx.quadraticCurveTo(right, y, right, y + radius);
+  ctx.lineTo(right, bottom - radius);
+  ctx.quadraticCurveTo(right, bottom, right - radius, bottom);
+  ctx.lineTo(x + radius, bottom);
+  ctx.quadraticCurveTo(x, bottom, x, bottom - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
   ctx.closePath();
 }
 
-/** Width of `text` in the current font when `spacing` pixels trail every letter. */
-export function trackedWidth(ctx, text, spacing) {
-  let total = 0;
-  for (const letter of text) total += ctx.measureText(letter).width + spacing;
-  return Math.max(0, total - spacing);
+/**
+ * Width of `text` once `spacing` pixels are added after every letter. When `size` is given the font is
+ * set from it first (with `weight` and `font`), so a caller can measure in the face it will draw.
+ */
+export function trackedWidth(ctx, text, spacing, size = null, weight = 700, font = TYPE.sans) {
+  ctx.save();
+  if (size !== null) ctx.font = `${weight} ${size}px ${font}`;
+  let width = 0;
+  for (const letter of text) width += ctx.measureText(letter).width + spacing;
+  ctx.restore();
+  return Math.max(0, width - spacing);
 }
 
 /**
- * Draw `text` with hand-placed letter spacing, since canvas does not honour letter-spacing
- * everywhere. `align` (left, center, right) positions the run about `x`.
+ * Draw `text` with extra letter spacing: canvas has no letter-spacing everywhere, so each letter is
+ * placed by hand. `align` is left, center or right about `x`. Returns the width it drew.
  */
 export function tracked(ctx, text, x, y, options = {}) {
   const {
@@ -42,27 +49,25 @@ export function tracked(ctx, text, x, y, options = {}) {
   ctx.font = `${weight} ${size}px ${font}`;
   ctx.textBaseline = 'middle';
   const width = trackedWidth(ctx, text, spacing);
-  const offset = align === 'center' ? width / 2 : align === 'right' ? width : 0;
-  let pen = x - offset;
+  let cursor = align === 'center' ? x - width / 2 : align === 'right' ? x - width : x;
   ctx.fillStyle = colour;
   for (const letter of text) {
-    ctx.fillText(letter, pen, y);
-    pen += ctx.measureText(letter).width + spacing;
+    ctx.fillText(letter, cursor, y);
+    cursor += ctx.measureText(letter).width + spacing;
   }
   ctx.restore();
   return width;
 }
 
-/** A line of chalk: a wide faint pass under a tighter brighter one, so it looks like dust on slate. */
+/** A line of chalk: a wide soft pass under a crisper one, so it reads as dust on slate. */
 export function chalk(ctx, text, x, y, options = {}) {
   const { size = 16, colour = '#fdf3dd', align = 'left', spacing = 1.4, weight = 700 } = options;
   ctx.save();
-  const shadow = 0.28;
-  const face = 0.95;
-  ctx.globalAlpha *= shadow;
-  tracked(ctx, text, x + 0.7, y + 0.6, { size: size + 1.2, colour, align, spacing, weight, font: TYPE.sans });
-  ctx.globalAlpha /= shadow;
-  ctx.globalAlpha *= face;
-  tracked(ctx, text, x, y, { size, colour, align, spacing, weight, font: TYPE.sans });
+  ctx.globalAlpha *= 0.3;
+  tracked(ctx, text, x + 0.7, y + 0.6, { size: size + 1.2, colour, align, spacing, weight });
+  ctx.restore();
+  ctx.save();
+  ctx.globalAlpha *= 0.94;
+  tracked(ctx, text, x, y, { size, colour, align, spacing, weight });
   ctx.restore();
 }

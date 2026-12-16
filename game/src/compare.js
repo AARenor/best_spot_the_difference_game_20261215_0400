@@ -1,119 +1,121 @@
-// Measuring each change off the prints: paint the plan, paint it again with one change applied, and
-// turn the pixels that differ into an ellipse the player can hit. The rings the board draws are the
-// boxes this module measures, so what the player sees is what the game accepts.
-
+// Measuring a change off the two prints. Painting both prints offscreen and diffing them pixel by
+// pixel is what tells the board where each change actually landed: its ink box, its centre of mass
+// and an ellipse that holds it, so a ring sits on the change in both pictures instead of on a number
+// typed in by hand. A change that paints nothing throws, which is how a patch that forgot to edit
+// the plan is caught before the game ships.
 import { PANEL, PRINT_INSET } from './layout.js';
 import { paintPlan } from './figures.js';
 
-const DIFFERENT = 24; // summed channel difference above which a pixel counts as changed
-const MARGIN = 11; // room left round the differing pixels, so a ring closes outside the change
-const MIN_EXTENT = 30; // a ring never shrinks below this, or it stops reading on a shrunk sheet
-const MAX_EXTENT = 148; // and never grows past this, so it cannot swallow the whole print
-
-/** A deep copy of a plan, so patching one copy cannot leak into the next. */
-function clonePlan(plan) {
-  return JSON.parse(JSON.stringify(plan));
-}
-
-/** Paint a plan to an offscreen print and hand back its pixels. */
-function renderPlan(plan) {
+/** A blank print-sized canvas, read back often, so it is created with the faster readback hint. */
+function printSurface() {
   const canvas = document.createElement('canvas');
   canvas.width = PANEL.w;
   canvas.height = PANEL.h;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  paintPlan(ctx, plan);
+  return canvas.getContext('2d', { willReadFrequently: true });
+}
+
+function readPixels(ctx, plan) {
+  ctx.clearRect(0, 0, PANEL.w, PANEL.h);
+  ctx.save();
+  try {
+    paintPlan(ctx, plan);
+  } finally {
+    ctx.restore();
+  }
   return ctx.getImageData(0, 0, PANEL.w, PANEL.h).data;
 }
 
-/** Compare two pixel buffers and describe where they differ. */
-function diffPixels(before, after) {
-  const width = PANEL.w;
-  const height = PANEL.h;
-  let ink = 0;
-  let sumX = 0;
-  let sumY = 0;
-  let minX = width;
-  let minY = height;
-  let maxX = -1;
-  let maxY = -1;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const at = (y * width + x) * 4;
-      const change = Math.abs(after[at] - before[at])
-        + Math.abs(after[at + 1] - before[at + 1])
-        + Math.abs(after[at + 2] - before[at + 2])
-        + Math.abs(after[at + 3] - before[at + 3]);
-      if (change <= DIFFERENT) continue;
-      ink += 1;
-      sumX += x;
-      sumY += y;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    }
-  }
-  return { ink, sumX, sumY, minX, minY, maxX, maxY };
+/** How far apart two pixels are, summed over the four channels; 0 is identical. */
+function pixelDistance(a, b) {
+  return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) + Math.abs(a[3] - b[3]);
 }
 
-/** Turn a pixel difference into the ring geometry the board and the hit test share. */
-function ringFor(pixels, change, title) {
-  if (!pixels.ink) throw new Error(`change ${change.id} paints nothing in ${title}`);
-  const cx = pixels.sumX / pixels.ink;
-  const cy = pixels.sumY / pixels.ink;
-  let rx = Math.max(MIN_EXTENT, (pixels.maxX - pixels.minX + 1) / 2 + MARGIN);
-  let ry = Math.max(MIN_EXTENT, (pixels.maxY - pixels.minY + 1) / 2 + MARGIN);
-  // The ring must stay on the print: it may only reach as far as the print's inset edge.
-  const roomX = Math.max(1, Math.min(cx - PRINT_INSET, PANEL.w - PRINT_INSET - cx));
-  const roomY = Math.max(1, Math.min(cy - PRINT_INSET, PANEL.h - PRINT_INSET - cy));
-  rx = Math.min(rx, roomX);
-  ry = Math.min(ry, roomY);
-  const shrink = Math.min(1, MAX_EXTENT / Math.max(rx, ry));
-  rx *= shrink;
-  ry *= shrink;
-  return {
-    box: { x0: pixels.minX, y0: pixels.minY, x1: pixels.maxX, y1: pixels.maxY },
-    ink: pixels.ink,
-    cx,
-    cy,
-    rx,
-    ry,
-    radius: Math.max(rx, ry),
-  };
+/** The box, ink weight and centre of every pixel that differs between the two prints. */
+function diffBox(original, changed) {
+  let x0 = PANEL.w;
+  let y0 = PANEL.h;
+  let x1 = -1;
+  let y1 = -1;
+  let weight = 0;
+  let sumX = 0;
+  let sumY = 0;
+  for (let y = 0, i = 0; y < PANEL.h; y += 1) {
+    for (let x = 0; x < PANEL.w; x += 1, i += 4) {
+      if (pixelDistance(original.subarray(i, i + 4), changed.subarray(i, i + 4)) <= 24) continue;
+      if (x < x0) x0 = x;
+      if (y < y0) y0 = y;
+      if (x > x1) x1 = x;
+      if (y > y1) y1 = y;
+      weight += 1;
+      sumX += x;
+      sumY += y;
+    }
+  }
+  return { x0, y0, x1, y1, weight, cx: sumX / Math.max(1, weight), cy: sumY / Math.max(1, weight) };
 }
 
 /**
- * Measure every change of a pass: number them in order and attach the ellipse each one paints, so
- * the board can ring it and the click can be tested against the same shape.
+ * The ellipse that holds a diff box: half the box plus a margin, never thinner than the readable floor,
+ * never wider than the room the print leaves around the change's centre.
+ */
+function ringFor(box) {
+  const margin = 11;
+  const floor = 30;
+  let rx = Math.max(floor, (box.x1 - box.x0) / 2 + margin);
+  let ry = Math.max(floor, (box.y1 - box.y0) / 2 + margin);
+  const roomX = Math.max(floor, Math.min(box.cx - PRINT_INSET, PANEL.w - PRINT_INSET - box.cx));
+  const roomY = Math.max(floor, Math.min(box.cy - PRINT_INSET, PANEL.h - PRINT_INSET - box.cy));
+  if (rx > roomX) rx = roomX;
+  if (ry > roomY) ry = roomY;
+  const cap = 148;
+  const shrink = Math.min(1, cap / Math.max(rx, ry));
+  return { rx: Math.max(floor, rx * shrink), ry: Math.max(floor, ry * shrink) };
+}
+
+/**
+ * Measure every change of a pass: paint the plan, then paint the plan with that one change's patch
+ * applied, and keep where the two differ.
  */
 export function measureChanges({ plan, changes, title, kicker }) {
-  const before = renderPlan(plan);
+  const surface = printSurface();
+  const alternate = printSurface();
+  const original = readPixels(surface, plan);
   const measured = changes.map((change, index) => {
-    const working = clonePlan(plan);
-    change.patch(working);
-    const after = renderPlan(working);
-    return { ...change, number: index + 1, ...ringFor(diffPixels(before, after), change, title) };
+    const patched = structuredClone(plan);
+    change.patch(patched);
+    const box = diffBox(original, readPixels(alternate, patched));
+    if (!box.weight) throw new Error(`change ${change.id} paints nothing in ${title}`);
+    const { rx, ry } = ringFor(box);
+    return {
+      ...change,
+      number: index + 1,
+      box: { x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1 },
+      ink: box.weight,
+      cx: box.cx,
+      cy: box.cy,
+      rx,
+      ry,
+      radius: Math.max(rx, ry),
+    };
   });
   return { plan, changes: measured, title, kicker };
 }
 
 /**
- * The nearest change whose ellipse (grown by `slack`) holds the point, or null. It is elliptical so
- * a click that lands just inside the ring the player sees always counts.
+ * The change under a point in a print, if any: the nearest one whose ring the point falls inside. The
+ * test is elliptical, so it follows the mark the player can see.
  */
 export function changeAt(measured, x, y, slack = 12) {
-  const list = Array.isArray(measured) ? measured : measured.changes;
-  let best = null;
-  let bestDistance = Infinity;
-  for (const change of list) {
-    const nx = (x - change.cx) / (change.rx + slack);
-    const ny = (y - change.cy) / (change.ry + slack);
-    if (nx * nx + ny * ny > 1) continue;
-    const distance = (x - change.cx) ** 2 + (y - change.cy) ** 2;
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = change;
+  let nearest = null;
+  let best = Infinity;
+  for (const change of measured.changes ?? measured) {
+    const dx = (x - change.cx) / (change.rx + slack);
+    const dy = (y - change.cy) / (change.ry + slack);
+    const reach = dx * dx + dy * dy;
+    if (reach <= 1 && reach < best) {
+      nearest = change;
+      best = reach;
     }
   }
-  return best;
+  return nearest;
 }
