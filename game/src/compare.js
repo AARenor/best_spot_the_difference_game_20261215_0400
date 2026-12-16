@@ -14,6 +14,9 @@ const RING_MARGIN = 11;
 const RING_MIN = 30;
 // Widest half-extent, so one big change cannot swallow the print.
 const RING_MAX = 148;
+// Pixel sliver kept between a ring's far edge and the print's edge inset, for the rare centre that
+// sits almost on the inset: a tiny ring still beats a degenerate one.
+const RING_FLOOR = 6;
 
 // Two print-sized surfaces, made once and reused: measuring three passes should not build six
 // canvases. They are created with the faster readback hint because every change reads them back.
@@ -53,8 +56,6 @@ function readPixels(ctx, plan) {
 
 // The box, ink weight and centre of every pixel that differs between the two prints.
 function diffBox(original, changed) {
-  const base = original;
-  const paint = changed;
   let x0 = PANEL.w;
   let y0 = PANEL.h;
   let x1 = -1;
@@ -66,13 +67,13 @@ function diffBox(original, changed) {
     const row = y * PANEL.w;
     for (let x = 0; x < PANEL.w; x += 1) {
       const pixel = row + x;
-      if (base.words[pixel] === paint.words[pixel]) continue;
+      if (original.words[pixel] === changed.words[pixel]) continue;
       const i = pixel * 4;
       const delta =
-        Math.abs(base.data[i] - paint.data[i]) +
-        Math.abs(base.data[i + 1] - paint.data[i + 1]) +
-        Math.abs(base.data[i + 2] - paint.data[i + 2]) +
-        Math.abs(base.data[i + 3] - paint.data[i + 3]);
+        Math.abs(original.data[i] - changed.data[i]) +
+        Math.abs(original.data[i + 1] - changed.data[i + 1]) +
+        Math.abs(original.data[i + 2] - changed.data[i + 2]) +
+        Math.abs(original.data[i + 3] - changed.data[i + 3]);
       if (delta <= DIFF_SUM) continue;
       if (x < x0) x0 = x;
       if (y < y0) y0 = y;
@@ -92,19 +93,24 @@ function diffBox(original, changed) {
 // when either side would still be wider than a ring may be — both brought down together so the shape of
 // the mark is kept.
 //
-// The 30 px floor is the promise that keeps a ring readable once the sheet is shrunk, so it is applied
-// last and always, including against the inset for a mark painted close to the rim: a ring a touch
-// wider than the margin still reads as a ring, while a 7 px oval reads as a mistake. The art keeps
-// every mark clear of the inset, so that last case does not arise in the shipped stall.
+// The ellipse that holds a diff box: half the box plus an 11 px margin on every side, then held to the
+// room between the ink's centre and the print's edge inset so a ring stays off the cream mount, and —
+// when either side would still be wider than a ring may be — both brought down together so the shape of
+// the mark is kept.
+//
+// Those two rules can meet at a mark painted close to the rim, where the inset leaves less than 30 px:
+// there the cap wins, as the contract has it, and the ring comes out a little tighter than the readable
+// floor. RING_FLOOR only stops a centre sitting almost on the inset from yielding an ellipse too
+// degenerate to stroke; the stall's art leaves every mark clear of that, so a ring closes around its ink.
 function ringFor(box) {
   let rx = Math.max(RING_MIN, (box.x1 - box.x0) / 2 + RING_MARGIN);
   let ry = Math.max(RING_MIN, (box.y1 - box.y0) / 2 + RING_MARGIN);
-  const roomX = Math.max(RING_MIN, Math.min(box.cx - PRINT_INSET, PANEL.w - PRINT_INSET - box.cx));
-  const roomY = Math.max(RING_MIN, Math.min(box.cy - PRINT_INSET, PANEL.h - PRINT_INSET - box.cy));
+  const roomX = Math.max(RING_FLOOR, Math.min(box.cx - PRINT_INSET, PANEL.w - PRINT_INSET - box.cx));
+  const roomY = Math.max(RING_FLOOR, Math.min(box.cy - PRINT_INSET, PANEL.h - PRINT_INSET - box.cy));
   if (rx > roomX) rx = roomX;
   if (ry > roomY) ry = roomY;
   const shrink = Math.min(1, RING_MAX / Math.max(rx, ry));
-  return { rx: Math.max(RING_MIN, rx * shrink), ry: Math.max(RING_MIN, ry * shrink) };
+  return { rx: Math.max(RING_FLOOR, rx * shrink), ry: Math.max(RING_FLOOR, ry * shrink) };
 }
 
 // A copy of a plan that a patch may edit freely: the items are flat, except the slate's lines and the

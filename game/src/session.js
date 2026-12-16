@@ -78,9 +78,8 @@ export const totalFound = (run) => run.found.size;
 // pointing at this change stops pointing. The first find that clears the pass stamps the moment the
 // pass-clear seal should appear, and that moment is also when the clock stops draining.
 //
-// A change counts once: a second click on a mark already found — two frames of one press, a probe
-// left standing on it — reports the pass as it stands and pays nothing, so the clock cannot be farmed
-// by clicking the same difference twice.
+// One find is worth one ring, so a change already found pays nothing: two frames of a single press, or
+// a probe left standing on a solved mark, cannot farm the clock by clicking the same difference twice.
 export function recordFind(run, change, seconds) {
   const key = keyOf(run, change);
   if (run.found.has(key)) return { remaining: remaining(run), done: remaining(run) === 0 };
@@ -102,8 +101,10 @@ export function recordFind(run, change, seconds) {
 
 // Charge a miss: the clock loses the miss cost, the streak drops to nothing and the miss is counted
 // for the line under the chips. A clock that reaches zero is reported by `tick`, which owns the loss,
-// so a miss and a drained clock always end a run the same way.
+// so a miss and a drained clock always end a run the same way — and a miss thrown at a run that is
+// already over changes nothing at all.
 export function recordMiss(run, seconds) {
+  if (run.won || run.lost) return run.timeLeft;
   run.timeLeft = Math.max(0, run.timeLeft - RULES.missCost);
   run.streak = 0;
   run.misses += 1;

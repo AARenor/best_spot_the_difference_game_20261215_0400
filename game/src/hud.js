@@ -142,7 +142,8 @@ function feedback(ctx, run) {
     label = `${run.lastFind.number}. ${run.lastFind.label.toUpperCase()} · +${RULES.findBonus}s · STREAK ${run.streak}`;
     colour = UI.panel;
   }
-  tracked(ctx, label, STATUS.x, STATUS.y + STATUS.h / 2, { size: 13, spacing: 1, font: TYPE.mono, colour });
+  // Inset from the card's edge, so the type never touches the border it sits in.
+  tracked(ctx, label, STATUS.x + 8, STATUS.y + STATUS.h / 2, { size: 13, spacing: 1, font: TYPE.mono, colour });
 }
 
 /** The banner that covers the chips before the run starts and after it ends. */
