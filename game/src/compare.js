@@ -6,14 +6,36 @@
 import { PANEL, PRINT_INSET } from './layout.js';
 import { paintPlan } from './figures.js';
 
-/** A blank print-sized canvas, read back often, so it is created with the faster readback hint. */
-function printSurface() {
-  const canvas = document.createElement('canvas');
-  canvas.width = PANEL.w;
-  canvas.height = PANEL.h;
-  return canvas.getContext('2d', { willReadFrequently: true });
+// A pixel differs when the summed difference of its four channels is above this.
+const DIFF_SUM = 24;
+// Clearance left around the ink, so a ring never bites the mark it rings.
+const RING_MARGIN = 11;
+// Smallest half-extent, so a ring still reads once the sheet is shrunk.
+const RING_MIN = 30;
+// Widest half-extent, so one big change cannot swallow the print.
+const RING_MAX = 148;
+
+// Two print-sized surfaces, made once and reused: measuring three passes should not build six
+// canvases. They are created with the faster readback hint because every change reads them back.
+let baseSurface = null;
+let patchSurface = null;
+
+function surfaces() {
+  if (!baseSurface) {
+    const base = document.createElement('canvas');
+    base.width = PANEL.w;
+    base.height = PANEL.h;
+    baseSurface = base.getContext('2d', { willReadFrequently: true });
+    const patch = document.createElement('canvas');
+    patch.width = PANEL.w;
+    patch.height = PANEL.h;
+    patchSurface = patch.getContext('2d', { willReadFrequently: true });
+  }
+  return { baseSurface, patchSurface };
 }
 
+// Paint a plan and hand back its pixels, plus a 32-bit view of them so the diff can rule out an
+// unchanged pixel with a single comparison instead of four subtractions.
 function readPixels(ctx, plan) {
   ctx.clearRect(0, 0, PANEL.w, PANEL.h);
   ctx.save();
@@ -22,16 +44,17 @@ function readPixels(ctx, plan) {
   } finally {
     ctx.restore();
   }
-  return ctx.getImageData(0, 0, PANEL.w, PANEL.h).data;
+  const image = ctx.getImageData(0, 0, PANEL.w, PANEL.h);
+  // The view is built over the buffer's own byte offset: a browser may hand back an ImageData that
+  // is a window onto a bigger, shared buffer.
+  const words = new Uint32Array(image.data.buffer, image.data.byteOffset, PANEL.w * PANEL.h);
+  return { data: image.data, words };
 }
 
-/** How far apart two pixels are, summed over the four channels; 0 is identical. */
-function pixelDistance(a, b) {
-  return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) + Math.abs(a[3] - b[3]);
-}
-
-/** The box, ink weight and centre of every pixel that differs between the two prints. */
+// The box, ink weight and centre of every pixel that differs between the two prints.
 function diffBox(original, changed) {
+  const base = original;
+  const paint = changed;
   let x0 = PANEL.w;
   let y0 = PANEL.h;
   let x1 = -1;
@@ -39,9 +62,18 @@ function diffBox(original, changed) {
   let weight = 0;
   let sumX = 0;
   let sumY = 0;
-  for (let y = 0, i = 0; y < PANEL.h; y += 1) {
-    for (let x = 0; x < PANEL.w; x += 1, i += 4) {
-      if (pixelDistance(original.subarray(i, i + 4), changed.subarray(i, i + 4)) <= 24) continue;
+  for (let y = 0; y < PANEL.h; y += 1) {
+    const row = y * PANEL.w;
+    for (let x = 0; x < PANEL.w; x += 1) {
+      const pixel = row + x;
+      if (base.words[pixel] === paint.words[pixel]) continue;
+      const i = pixel * 4;
+      const delta =
+        Math.abs(base.data[i] - paint.data[i]) +
+        Math.abs(base.data[i + 1] - paint.data[i + 1]) +
+        Math.abs(base.data[i + 2] - paint.data[i + 2]) +
+        Math.abs(base.data[i + 3] - paint.data[i + 3]);
+      if (delta <= DIFF_SUM) continue;
       if (x < x0) x0 = x;
       if (y < y0) y0 = y;
       if (x > x1) x1 = x;
@@ -51,25 +83,39 @@ function diffBox(original, changed) {
       sumY += y;
     }
   }
-  return { x0, y0, x1, y1, weight, cx: sumX / Math.max(1, weight), cy: sumY / Math.max(1, weight) };
+  if (weight === 0) return null;
+  return { x0, y0, x1, y1, weight, cx: sumX / weight, cy: sumY / weight };
 }
 
-/**
- * The ellipse that holds a diff box: half the box plus a margin, never thinner than the readable floor,
- * never wider than the room the print leaves around the change's centre.
- */
+// The ellipse that holds a diff box: half the box plus an 11 px margin on every side, then held to the
+// room between the ink's centre and the print's edge inset so a ring stays off the cream mount, and —
+// when either side would still be wider than a ring may be — both brought down together so the shape of
+// the mark is kept.
+//
+// The 30 px floor is the promise that keeps a ring readable once the sheet is shrunk, so it is applied
+// last and always, including against the inset for a mark painted close to the rim: a ring a touch
+// wider than the margin still reads as a ring, while a 7 px oval reads as a mistake. The art keeps
+// every mark clear of the inset, so that last case does not arise in the shipped stall.
 function ringFor(box) {
-  const margin = 11;
-  const floor = 30;
-  let rx = Math.max(floor, (box.x1 - box.x0) / 2 + margin);
-  let ry = Math.max(floor, (box.y1 - box.y0) / 2 + margin);
-  const roomX = Math.max(floor, Math.min(box.cx - PRINT_INSET, PANEL.w - PRINT_INSET - box.cx));
-  const roomY = Math.max(floor, Math.min(box.cy - PRINT_INSET, PANEL.h - PRINT_INSET - box.cy));
+  let rx = Math.max(RING_MIN, (box.x1 - box.x0) / 2 + RING_MARGIN);
+  let ry = Math.max(RING_MIN, (box.y1 - box.y0) / 2 + RING_MARGIN);
+  const roomX = Math.max(RING_MIN, Math.min(box.cx - PRINT_INSET, PANEL.w - PRINT_INSET - box.cx));
+  const roomY = Math.max(RING_MIN, Math.min(box.cy - PRINT_INSET, PANEL.h - PRINT_INSET - box.cy));
   if (rx > roomX) rx = roomX;
   if (ry > roomY) ry = roomY;
-  const cap = 148;
-  const shrink = Math.min(1, cap / Math.max(rx, ry));
-  return { rx: Math.max(floor, rx * shrink), ry: Math.max(floor, ry * shrink) };
+  const shrink = Math.min(1, RING_MAX / Math.max(rx, ry));
+  return { rx: Math.max(RING_MIN, rx * shrink), ry: Math.max(RING_MIN, ry * shrink) };
+}
+
+// A copy of a plan that a patch may edit freely: the items are flat, except the slate's lines and the
+// awning's highlight, which are copied as well so a change that pops a line or recolours a stripe
+// cannot leak into the plan of the next change.
+export function clonePlan(plan) {
+  return plan.map((item) => ({
+    ...item,
+    ...(Array.isArray(item.lines) ? { lines: item.lines.map((line) => ({ ...line })) } : null),
+    ...(item.highlight ? { highlight: { ...item.highlight } } : null),
+  }));
 }
 
 /**
@@ -77,14 +123,13 @@ function ringFor(box) {
  * applied, and keep where the two differ.
  */
 export function measureChanges({ plan, changes, title, kicker }) {
-  const surface = printSurface();
-  const alternate = printSurface();
-  const original = readPixels(surface, plan);
+  const pair = surfaces();
+  const original = readPixels(pair.baseSurface, plan);
   const measured = changes.map((change, index) => {
-    const patched = structuredClone(plan);
+    const patched = clonePlan(plan);
     change.patch(patched);
-    const box = diffBox(original, readPixels(alternate, patched));
-    if (!box.weight) throw new Error(`change ${change.id} paints nothing in ${title}`);
+    const box = diffBox(original, readPixels(pair.patchSurface, patched));
+    if (!box) throw new Error(`change ${change.id} paints nothing in ${title}`);
     const { rx, ry } = ringFor(box);
     return {
       ...change,
@@ -103,12 +148,14 @@ export function measureChanges({ plan, changes, title, kicker }) {
 
 /**
  * The change under a point in a print, if any: the nearest one whose ring the point falls inside. The
- * test is elliptical, so it follows the mark the player can see.
+ * test is elliptical, so it follows the mark the player can see rather than a box around it, and a
+ * ring measured off the ink keeps that promise for every change in all three passes.
  */
 export function changeAt(measured, x, y, slack = 12) {
+  const list = measured.changes ?? measured;
   let nearest = null;
   let best = Infinity;
-  for (const change of measured.changes ?? measured) {
+  for (const change of list) {
     const dx = (x - change.cx) / (change.rx + slack);
     const dy = (y - change.cy) / (change.ry + slack);
     const reach = dx * dx + dy * dy;
