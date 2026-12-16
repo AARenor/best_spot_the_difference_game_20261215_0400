@@ -151,7 +151,9 @@ function noonChanges(c) {
       id: 'sign-repainted',
       label: 'The sign was repainted to read SPICE RAW.',
       patch(plan) {
-        byId(plan, 'shop-sign').text = 'SPICE RAW';
+        const sign = byId(plan, 'shop-sign');
+        sign.text = 'SPICE RAW';
+        sign.colour = c('#1b3f86');
       }
     },
     {

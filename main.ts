@@ -1,70 +1,58 @@
-// Hands the Spice Row game in: copies game/ and screenshots/ into the output directory and writes a
-// dossier.json built by the kit's buildDossier, printing a one-line summary on stdout.
-// Run it locally with:  mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// Hands in Spice Row: copies game/ and screenshots/ beside this file into the output directory and
+// writes the scorer's dossier.json there with the kit's own buildDossier, so the dossier the judge
+// reads is the library's byte for byte. Run it locally with
+//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 import { cpSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
-
-/** What the bounty's gate allows: the text cap in bytes, four screenshots of 256 KiB each, and the game/ caps. */
-const caps: DossierCaps = {
-  text_max_bytes: 163840,
-  screenshots: { max: 4, max_bytes: 262144 },
-  game_max_files: 993,
-  game_max_bytes: 50331648,
-  game_path_max_bytes: 1000,
-};
+import { buildDossier, DossierError } from './vendor/makefun-game.ts';
 
 const source = import.meta.dirname;
-const output = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const output = process.env.MAKEFUN_OUTPUT_DIR || '/output';
+const dossierPath = join(output, 'dossier.json');
 
-/** One entry under a root: its path relative to the root, whether it is a directory, and its size in bytes. */
-interface Entry {
-  path: string;
-  dir: boolean;
-  bytes: number;
-}
-
-/** Every file and directory under `root`, depth first, in name order; the root itself is not listed. */
-function walk(root: string, prefix = ''): Entry[] {
-  const out: Entry[] = [];
-  for (const name of readdirSync(join(root, prefix)).sort()) {
-    const path = prefix === '' ? name : `${prefix}/${name}`;
-    const full = join(root, path);
-    const info = statSync(full);
-    const dir = info.isDirectory();
-    out.push({ path, dir, bytes: dir ? 0 : info.size });
-    if (dir) out.push(...walk(root, path));
+/** Every file and directory under `root`, relative, so the hand-in can be counted before it ships. */
+function walk(root: string, prefix = ''): string[] {
+  const found: string[] = [];
+  for (const entry of readdirSync(join(root, prefix), { withFileTypes: true })) {
+    const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) found.push(`${path}/`, ...walk(root, path));
+    else found.push(path);
   }
-  return out;
+  return found;
 }
-
-/** How many files a list of entries holds, and their bytes summed. */
-function tally(entries: Entry[]): { files: number; bytes: number } {
-  let files = 0;
-  let bytes = 0;
-  for (const e of entries) {
-    if (e.dir) continue;
-    files += 1;
-    bytes += e.bytes;
-  }
-  return { files, bytes };
-}
-
-mkdirSync(output, { recursive: true });
-cpSync(join(source, 'game'), join(output, 'game'), { recursive: true });
-cpSync(join(source, 'screenshots'), join(output, 'screenshots'), { recursive: true });
 
 try {
-  const dossier = buildDossier(output, caps);
-  const target = join(output, 'dossier.json');
-  writeFileSync(target, dossier);
-  const game = tally(walk(join(output, 'game')));
-  const shots = walk(join(output, 'screenshots')).filter((e) => !e.dir).map((e) => e.path);
+  mkdirSync(output, { recursive: true });
+  for (const directory of ['game', 'screenshots']) {
+    cpSync(join(source, directory), join(output, directory), { recursive: true });
+  }
+
+  // The scorer's own caps: the text budget shapes the dossier's bytes, the rest refuse an entry the
+  // scorer would refuse (more than 4 screenshots or one over 256 KiB, more than 993 files or 48 MiB
+  // under game/, or a path there over 1000 bytes).
+  const dossier = buildDossier(output, {
+    text_max_bytes: 163840,
+    screenshots: { max: 4, max_bytes: 262144 },
+    game_max_files: 993,
+    game_max_bytes: 50331648,
+    game_path_max_bytes: 1000,
+  });
+  writeFileSync(dossierPath, dossier);
+
+  // A one-line hand-in summary of what the dossier holds and how big the shipped game is. It prints to
+  // stdout only, so the program's two runs still write exactly the same bytes.
+  const shots = readdirSync(join(output, 'screenshots')).filter((name) => !name.startsWith('.')).sort();
+  const gameFiles = walk(join(output, 'game')).filter((path) => !path.endsWith('/'));
+  const gameBytes = gameFiles.reduce((sum, path) => sum + statSync(join(output, 'game', path)).size, 0);
   console.log(
-    `dossier.json: ${dossier.byteLength} bytes; game/: ${game.files} files, ${game.bytes} bytes; screenshots: ${shots.length > 0 ? shots.join(', ') : 'none'}`,
+    `main.ts: wrote ${dossierPath} (${Buffer.byteLength(dossier)} bytes): `
+    + `game/ ${gameFiles.length} files, ${gameBytes} bytes; screenshots/ ${shots.length} (${shots.join(', ')})`,
   );
 } catch (error) {
-  if (!(error instanceof DossierError)) throw error;
-  console.error(`${error.message}\nno dossier was written`);
-  process.exitCode = 1;
+  if (error instanceof DossierError) {
+    console.error(`main.ts: buildDossier refuses this entry, so no dossier.json was written: ${error.message}`);
+    process.exitCode = 1;
+  } else {
+    throw error;
+  }
 }
