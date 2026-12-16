@@ -9,6 +9,25 @@
 import { byId } from './figures.js';
 import { mix } from './palette.js';
 
+/** The stall's own colours, the same wood and cloth under any light. */
+function surfaces(dim = 0) {
+  const deepen = (hex) => (dim > 0 ? mix(hex, '#20120c', dim) : hex);
+  return {
+    wall: deepen('#b96a4a'),
+    wallShade: deepen('#7d4230'),
+    awningA: deepen('#f2e0b6'),
+    awningB: deepen('#a72f2a'),
+    counterFront: deepen('#8b5a33'),
+    counterTop: deepen('#c8955a'),
+    shelf: deepen('#8b5c34'),
+    frame: deepen('#6f4527'),
+  };
+}
+
+/**
+ * The three lights the stall is printed under, in play order. `count` is how many changes that
+ * print carries, `lanterns` how many of the stall's two lanterns are already lit.
+ */
 export const PASSES = [
   {
     key: 'dawn',
@@ -16,7 +35,7 @@ export const PASSES = [
     sign: 'SPICE ROW',
     tint: '#ffcf9b',
     blend: 0.1,
-    surfaces: { wall: '#a5532c', wallShade: '#7c3620', awningA: '#f6e6c2', awningB: '#cf3a2b', counterFront: '#9c5a2e', counterTop: '#c08046', shelf: '#8b5c33', frame: '#6d4726' },
+    surfaces: surfaces(0),
     lanterns: 0,
     count: 6,
   },
@@ -26,7 +45,7 @@ export const PASSES = [
     sign: 'SPICE ROW',
     tint: '#ffffff',
     blend: 0,
-    surfaces: { wall: '#b05a2f', wallShade: '#87401f', awningA: '#fdf1d2', awningB: '#dd4534', counterFront: '#a96733', counterTop: '#c98c4c', shelf: '#94633a', frame: '#76502c' },
+    surfaces: surfaces(0),
     lanterns: 0,
     count: 8,
   },
@@ -36,19 +55,33 @@ export const PASSES = [
     sign: 'SPICE ROW',
     tint: '#1d2a52',
     blend: 0.34,
-    surfaces: { wall: '#96502b', wallShade: '#6f321c', awningA: '#e8dbb9', awningB: '#c33a2c', counterFront: '#8d5529', counterTop: '#b07a40', shelf: '#7d5330', frame: '#5f4023' },
+    surfaces: surfaces(0.12),
     lanterns: 1,
     count: 10,
   },
 ];
 
-const ORDINALS = ['ONE', 'TWO', 'THREE'];
-const SPELLED = ['', 'SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN'];
+const PASS_WORDS = ['ONE', 'TWO', 'THREE'];
+const COUNT_WORDS = { 6: 'SIX', 8: 'EIGHT', 10: 'TEN' };
 
-/** The sign's subtitle for a pass: its ordinal and its change count, read off the picture itself. */
-function subtitle(index, count) {
-  return `PASS ${ORDINALS[index] ?? 'ONE'} · ${SPELLED[count] ?? `${count}`} CHANGES`;
+/** The line under the shop's name: which pass this is and how many changes it carries. */
+function kickerFor(at, count) {
+  const pass = PASS_WORDS[at] ?? PASS_WORDS[0];
+  const many = COUNT_WORDS[count] ?? `${count}`;
+  return `PASS ${pass} · ${many} CHANGES`;
 }
+
+/** The six jars on the shelf, left to right: each its own spice, its own glass and a red or green lid. */
+const JARS = [
+  { id: 'jar-fenugreek', tag: 'FENUGREEK', contents: '#c9a13f', lid: '#b23a2c' },
+  { id: 'jar-cumin', tag: 'CUMIN', contents: '#8a5a2b', lid: '#3d7a4a' },
+  { id: 'jar-saffron', tag: 'SAFFRON', contents: '#d9741f', lid: '#b23a2c' },
+  { id: 'jar-sesame', tag: 'SESAME', contents: '#e8dbb2', lid: '#3d7a4a' },
+  { id: 'jar-clove', tag: 'CLOVE', contents: '#4f3524', lid: '#b23a2c' },
+  { id: 'jar-anise', tag: 'ANISE', contents: '#7a7d3a', lid: '#3d7a4a' },
+];
+
+const JAR_X = [16, 77, 138, 199, 260, 321];
 
 /**
  * One pass of the stall: the plan to paint, and the changes that make the second print differ.
@@ -56,183 +89,456 @@ function subtitle(index, count) {
  * same light as the object it was recoloured from.
  */
 export function build(index) {
-  const light = PASSES[index] ?? PASSES[0];
+  const asked = Number.isFinite(index) ? Math.round(index) : 0;
+  const at = Math.max(0, Math.min(PASSES.length - 1, asked));
+  const light = PASSES[at];
   const c = (hex, amount = light.blend) => mix(hex, light.tint, amount);
   const s = light.surfaces;
   const lit = light.lanterns;
+  const kicker = kickerFor(at, light.count);
 
   const plan = [
-    { id: 'wall', kind: 'wall', x: 0, y: 0, w: 604, h: 596, colour: c(s.wall), shade: c(s.wallShade) },
-    { id: 'awning', kind: 'awning', x: -12, y: 0, w: 628, h: 40, stripeA: c(s.awningA), stripeB: c(s.awningB), count: 9 },
-    { id: 'lantern-west', kind: 'lantern', x: 74, y: 148, h: 96, brass: c('#cf9a2f'), lit, glow: '#ffc96b' },
-    { id: 'lantern-east', kind: 'lantern', x: 526, y: 142, h: 90, brass: c('#cf9a2f'), lit, glow: '#ffc96b' },
-    { id: 'shop-sign', kind: 'sign', x: 152, y: 62, w: 300, h: 68, colour: c('#1e3c5b'), text: light.sign, sub: subtitle(index, light.count) },
-    { id: 'chilli-string', kind: 'chilliString', x: 108, y: 116, h: 112, count: 7, colour: c('#c8321f', 0.06), thread: c('#6b3a2a', 0.1) },
-    { id: 'garlic-string', kind: 'garlic', x: 578, y: 112, h: 104, count: 5, skin: c('#f4e8cd', 0.08), thread: c('#7a5c3c', 0.1) },
-    { id: 'price-slate', kind: 'slate', x: 372, y: 148, w: 188, h: 128, frame: c(s.frame), lines: [
-      { text: 'TODAY', size: 16, colour: '#fff6dd' },
-      { text: 'PAPRIKA  40', size: 12 },
-      { text: 'TURMERIC 30', size: 12 },
-      { text: 'SUMAC    55', size: 12 },
-    ] },
-    { id: 'jar-shelf', kind: 'shelf', x: 8, y: 288, w: 372, h: 14, colour: c(s.shelf) },
-    { id: 'jar-fenugreek', kind: 'jar', x: 16, y: 190, w: 56, h: 98, contents: c('#d9a531', 0.08), lid: c('#b8452c', 0.08), tag: 'FENUGREEK' },
-    { id: 'jar-cumin', kind: 'jar', x: 77, y: 190, w: 56, h: 98, contents: c('#a9682c', 0.08), lid: c('#2f6b5a', 0.08), tag: 'CUMIN' },
-    { id: 'jar-saffron', kind: 'jar', x: 138, y: 190, w: 56, h: 98, contents: c('#e8662a', 0.08), lid: c('#b8452c', 0.08), tag: 'SAFFRON' },
-    { id: 'jar-sesame', kind: 'jar', x: 199, y: 190, w: 56, h: 98, contents: c('#efe0bd', 0.08), lid: c('#2f6b5a', 0.08), tag: 'SESAME' },
-    { id: 'jar-clove', kind: 'jar', x: 260, y: 190, w: 56, h: 98, contents: c('#6d3a28', 0.08), lid: c('#b8452c', 0.08), tag: 'CLOVE' },
-    { id: 'jar-anise', kind: 'jar', x: 321, y: 190, w: 56, h: 98, contents: c('#8f7a3a', 0.08), lid: c('#2f6b5a', 0.08), tag: 'ANISE' },
-    { id: 'sack-rice', kind: 'sack', x: 12, y: 352, w: 116, h: 104, colour: c('#d9b473', 0.08), contents: c('#f2e2bb', 0.08) },
-    { id: 'tin-paprika', kind: 'tin', x: 132, y: 378, w: 52, h: 78, colour: c('#a8321f', 0.07), band: c('#f0c766', 0.07) },
-    { id: 'cone-paprika', kind: 'cone', x: 190, y: 312, w: 138, h: 144, colour: c('#cc2f18', 0.07), tag: 'PAPRIKA', tagColour: c('#f6dcae', 0.05) },
-    { id: 'cone-turmeric', kind: 'cone', x: 330, y: 322, w: 132, h: 134, colour: c('#f2a51b', 0.07), tag: 'TURMERIC', tagColour: c('#f6dcae', 0.05) },
-    { id: 'brass-scale', kind: 'scale', x: 466, y: 380, w: 88, h: 76, brass: c('#cc9a31', 0.08), pan: c('#b98a3c', 0.08) },
-    { id: 'bowl-chilli', kind: 'bowl', x: 556, y: 408, w: 40, h: 48, colour: c('#b8452c', 0.07), contents: c('#d8452a', 0.07), specks: 0 },
-    { id: 'counter', kind: 'counter', x: 0, y: 456, w: 604, h: 140, top: c(s.counterTop), front: c(s.counterFront), trim: c('#ffd9a0') },
-    { id: 'drawers', kind: 'drawers', x: 14, y: 490, w: 288, h: 96, colour: c(s.counterFront), face: c(s.counterTop), handle: c('#f3d79c') },
-    { id: 'cloth', kind: 'cloth', x: 312, y: 470, w: 118, h: 126, colour: c('#2f6b7a', 0.08), edge: '#9fd2d8' },
-    { id: 'stall-cat', kind: 'cat', x: 388, y: 464, r: 44, fur: c('#d98a41', 0.08), furDark: c('#a8602c', 0.08), stripe: c('#8d4a22', 0.08), tail: 1 },
-    { id: 'lemon-bowl', kind: 'lemons', x: 452, y: 438, w: 112, r: 15, colour: c('#f7c93c', 0.08), bowlColour: c('#c08046'), count: 7 },
+    // the wall and the canopy over it
+    {
+      id: 'wall-back',
+      kind: 'wall',
+      x: 0,
+      y: 0,
+      w: 604,
+      h: 596,
+      colour: c(s.wall),
+      shade: c(s.wallShade),
+    },
+    {
+      id: 'awning-stripes',
+      kind: 'awning',
+      x: -12,
+      y: 0,
+      w: 628,
+      h: 40,
+      stripeA: c(s.awningA),
+      stripeB: c(s.awningB),
+      count: 9,
+    },
+
+    // the two lanterns, one either side of the board
+    {
+      id: 'lantern-west',
+      kind: 'lantern',
+      x: 74,
+      y: 148,
+      h: 96,
+      brass: c('#cf9a2f'),
+      lit,
+      glow: c('#ffc96b'),
+    },
+    {
+      id: 'lantern-east',
+      kind: 'lantern',
+      x: 526,
+      y: 142,
+      h: 90,
+      brass: c('#cf9a2f'),
+      lit,
+      glow: c('#ffc96b'),
+    },
+
+    // the shop's name over the middle of the wall
+    {
+      id: 'sign-board',
+      kind: 'sign',
+      x: 152,
+      y: 62,
+      w: 300,
+      h: 68,
+      colour: c('#2e4a6e'),
+      text: light.sign,
+      sub: kicker,
+    },
+
+    // the strings of chilli and garlic that hang beside the board
+    {
+      id: 'chilli-string',
+      kind: 'chilliString',
+      x: 108,
+      y: 116,
+      h: 112,
+      count: 7,
+      colour: c('#a5251f'),
+      thread: c('#c9b18a'),
+    },
+    {
+      id: 'garlic-braid',
+      kind: 'garlic',
+      x: 578,
+      y: 112,
+      h: 104,
+      count: 5,
+      skin: c('#efe3c6'),
+      thread: c('#c9b18a'),
+    },
+
+    // the day's prices
+    {
+      id: 'slate-prices',
+      kind: 'slate',
+      x: 372,
+      y: 148,
+      w: 188,
+      h: 128,
+      frame: c(s.frame),
+      lines: [
+        { text: 'TODAY', size: 18, colour: c('#ffe4a8') },
+        { text: 'PAPRIKA  40', size: 13, colour: c('#fff2d6') },
+        { text: 'TURMERIC 30', size: 13, colour: c('#fff2d6') },
+        { text: 'SUMAC    55', size: 13, colour: c('#fff2d6') },
+      ],
+    },
+
+    // the shelf and its six jars
+    {
+      id: 'shelf-plank',
+      kind: 'shelf',
+      x: 8,
+      y: 288,
+      w: 372,
+      h: 14,
+      colour: c(s.shelf),
+    },
+    ...JARS.map((spice, at) => ({
+      id: spice.id,
+      kind: 'jar',
+      x: JAR_X[at],
+      y: 190,
+      w: 56,
+      h: 98,
+      contents: c(spice.contents),
+      lid: c(spice.lid),
+      tag: spice.tag,
+    })),
+
+    // the floor of the stall: rice, paprika tins and the two heaped cones
+    {
+      id: 'sack-rice',
+      kind: 'sack',
+      x: 12,
+      y: 352,
+      w: 116,
+      h: 104,
+      colour: c('#cfae74'),
+      contents: c('#f0e2bf'),
+    },
+    {
+      id: 'tin-paprika',
+      kind: 'tin',
+      x: 132,
+      y: 378,
+      w: 52,
+      h: 78,
+      colour: c('#9d2f25'),
+      band: c('#d9a53f'),
+    },
+    {
+      id: 'cone-paprika',
+      kind: 'cone',
+      x: 190,
+      y: 312,
+      w: 138,
+      h: 144,
+      colour: c('#b5352a'),
+      tag: 'PAPRIKA',
+      tagColour: c('#f2e2bb'),
+    },
+    {
+      id: 'cone-turmeric',
+      kind: 'cone',
+      x: 330,
+      y: 322,
+      w: 132,
+      h: 134,
+      colour: c('#d99a2b'),
+      tag: 'TURMERIC',
+      tagColour: c('#f2e2bb'),
+    },
+
+    // the brass scale and the little bowl of chilli beside it
+    {
+      id: 'scale-brass',
+      kind: 'scale',
+      x: 466,
+      y: 380,
+      w: 88,
+      h: 76,
+      brass: c('#cf9a2f'),
+      pan: c('#dcae4a'),
+    },
+    {
+      id: 'bowl-chilli',
+      kind: 'bowl',
+      x: 556,
+      y: 408,
+      w: 40,
+      h: 48,
+      colour: c('#b5563a'),
+      contents: c('#a82a22'),
+      specks: c('#f1d9a8'),
+    },
+
+    // the counter and everything laid out along it
+    {
+      id: 'counter-front',
+      kind: 'counter',
+      x: 0,
+      y: 456,
+      w: 604,
+      h: 140,
+      top: c(s.counterTop),
+      front: c(s.counterFront),
+      trim: c('#d9a85e'),
+    },
+    {
+      id: 'drawers-row',
+      kind: 'drawers',
+      x: 14,
+      y: 490,
+      w: 288,
+      h: 96,
+      colour: c('#6f4526'),
+      face: c('#96683c'),
+      handle: c('#e3c98d'),
+      missingHandle: -1,
+    },
+    {
+      id: 'cloth-counter',
+      kind: 'cloth',
+      x: 312,
+      y: 470,
+      w: 118,
+      h: 126,
+      colour: c('#2f7a74'),
+      edge: c('#bfe0d2'),
+    },
+    {
+      id: 'cat-counter',
+      kind: 'cat',
+      x: 388,
+      y: 464,
+      r: 44,
+      fur: c('#d9863a'),
+      furDark: c('#b3652a'),
+      stripe: c('#a8561f'),
+      tail: 1,
+    },
+    {
+      id: 'lemons-bowl',
+      kind: 'lemons',
+      x: 452,
+      y: 438,
+      w: 112,
+      r: 15,
+      colour: c('#e8c341'),
+      bowlColour: c('#c98a4a'),
+      count: 7,
+    },
   ];
 
-  return { plan, changes: buildChanges(index, c, { lit }), title: light.title, kicker: subtitle(index, light.count) };
+  return { plan, changes: buildChanges(at, c), title: light.title, kicker };
 }
 
-/** The changes of each pass: six at first light, eight at noon, ten under the lamps. */
+/**
+ * The changes each print carries. Every patch edits exactly one object's numbers, so the print differs
+ * in one place; every colour it sets goes through `c`, so it keeps this pass's light.
+ */
 function buildChanges(index, c) {
   const dawn = [
     {
-      id: 'paprika-pile',
+      id: 'paprika-pile-dulled',
       label: 'The paprika pile was scooped down to a dull brick red.',
-      patch(plan) { byId(plan, 'cone-paprika').colour = c('#8f4230', 0.07); },
+      patch(plan) {
+        byId(plan, 'cone-paprika').colour = c('#8b4a33');
+      },
     },
     {
-      id: 'saffron-jar',
+      id: 'saffron-jar-greened',
       label: 'The saffron jar was refilled with green cardamom.',
-      patch(plan) { byId(plan, 'jar-saffron').contents = c('#5e8f42', 0.08); },
+      patch(plan) {
+        byId(plan, 'jar-saffron').contents = c('#6f9a3a');
+      },
     },
     {
-      id: 'east-lantern',
-      label: 'The eastern lantern was lit against the dawn.',
-      patch(plan) { byId(plan, 'lantern-east').lit = 1; },
+      id: 'east-lantern-lit',
+      label: 'The east lantern was lit while the west one stayed dark.',
+      patch(plan) {
+        byId(plan, 'lantern-east').lit = 1;
+      },
     },
     {
-      id: 'cloth-colour',
-      label: 'The cloth over the counter was swapped for a rust-red one.',
-      patch(plan) { byId(plan, 'cloth').colour = c('#a8412c', 0.08); },
+      id: 'cloth-rusted',
+      label: 'The cloth over the counter was swapped for a rust red one.',
+      patch(plan) {
+        byId(plan, 'cloth-counter').colour = c('#a34a2c');
+      },
     },
     {
-      id: 'cat-tail',
-      label: 'The cat curled its tail the other way.',
-      patch(plan) { byId(plan, 'stall-cat').tail = -1; },
+      id: 'cat-tail-turned',
+      label: 'The cat turned its tail the other way in its sleep.',
+      patch(plan) {
+        byId(plan, 'cat-counter').tail = -1;
+      },
     },
     {
-      id: 'lemon-count',
-      label: 'One lemon is missing from the bowl.',
-      patch(plan) { byId(plan, 'lemon-bowl').count = 6; },
+      id: 'lemon-missing',
+      label: 'One lemon went missing from the bowl on the counter.',
+      patch(plan) {
+        byId(plan, 'lemons-bowl').count = 6;
+      },
     },
   ];
+
   const noon = [
     {
-      id: 'sign-word',
-      label: 'The shop sign reads SPICE RAW.',
-      patch(plan) { byId(plan, 'shop-sign').text = 'SPICE RAW'; },
+      id: 'sign-raw',
+      label: 'The board over the stall was repainted to read SPICE RAW.',
+      patch(plan) {
+        byId(plan, 'sign-board').text = 'SPICE RAW';
+      },
     },
     {
-      id: 'cumin-lid',
-      label: 'The cumin jar lost its green lid for a red one.',
-      patch(plan) { byId(plan, 'jar-cumin').lid = c('#b8452c', 0.08); },
+      id: 'cumin-lid-red',
+      label: 'The cumin jar was capped with a red lid.',
+      patch(plan) {
+        byId(plan, 'jar-cumin').lid = c('#b23a2c');
+      },
     },
     {
       id: 'clove-jar-gone',
-      label: 'The clove jar is gone from the shelf.',
-      patch(plan) { byId(plan, 'jar-clove').x = -400; },
+      label: 'The clove jar was cleared off the shelf.',
+      patch(plan) {
+        byId(plan, 'jar-clove').x = -400;
+      },
     },
     {
-      id: 'slate-sumac',
-      label: 'The slate no longer lists sumac.',
-      patch(plan) { byId(plan, 'price-slate').lines.pop(); },
+      id: 'slate-sumac-gone',
+      label: 'The slate lost its line of sumac.',
+      patch(plan) {
+        byId(plan, 'slate-prices').lines.pop();
+      },
     },
     {
-      id: 'chilli-count',
-      label: 'One chilli is missing from the string.',
-      patch(plan) { byId(plan, 'chilli-string').count = 6; },
+      id: 'chilli-missing',
+      label: 'A chilli went missing from the string beside the board.',
+      patch(plan) {
+        byId(plan, 'chilli-string').count = 6;
+      },
     },
     {
-      id: 'turmeric-height',
-      label: 'The turmeric pile is heaped lower than it was.',
-      patch(plan) { const cone = byId(plan, 'cone-turmeric'); cone.h = 112; cone.y = 344; },
+      id: 'turmeric-lower',
+      label: 'The turmeric cone was heaped lower than it was at dawn.',
+      patch(plan) {
+        const cone = byId(plan, 'cone-turmeric');
+        cone.h = 112;
+        cone.y = 344;
+      },
     },
     {
-      id: 'anise-contents',
+      id: 'anise-sesame',
       label: 'The anise jar was refilled with pale sesame.',
-      patch(plan) { byId(plan, 'jar-anise').contents = c('#efe0bd', 0.08); },
+      patch(plan) {
+        byId(plan, 'jar-anise').contents = c('#efe3c2');
+      },
     },
     {
-      id: 'garlic-count',
-      label: 'One bulb is missing from the garlic braid.',
-      patch(plan) { byId(plan, 'garlic-string').count = 4; },
+      id: 'garlic-bulb-gone',
+      label: 'A bulb came off the garlic braid by the lantern.',
+      patch(plan) {
+        byId(plan, 'garlic-braid').count = 4;
+      },
     },
   ];
+
   const lamplit = [
     {
-      id: 'west-lantern-dark',
-      label: 'The western lantern is out.',
-      patch(plan) { byId(plan, 'lantern-west').lit = 0; },
+      id: 'west-lantern-out',
+      label: 'The west lantern went out.',
+      patch(plan) {
+        byId(plan, 'lantern-west').lit = 0;
+      },
     },
     {
-      id: 'sesame-lid',
-      label: 'The sesame jar was capped in red.',
-      patch(plan) { byId(plan, 'jar-sesame').lid = c('#b8452c', 0.08); },
+      id: 'sesame-lid-red',
+      label: 'The sesame jar was capped with a red lid.',
+      patch(plan) {
+        byId(plan, 'jar-sesame').lid = c('#b23a2c');
+      },
     },
     {
       id: 'fenugreek-green',
-      label: 'The fenugreek jar holds green seed now.',
-      patch(plan) { byId(plan, 'jar-fenugreek').contents = c('#5e8f42', 0.08); },
-    },
-    {
-      id: 'paprika-taller',
-      label: 'The paprika pile is heaped higher than it was.',
-      patch(plan) { const cone = byId(plan, 'cone-paprika'); cone.h = 166; cone.y = 290; },
-    },
-    {
-      id: 'scale-brass',
-      label: 'The brass scale was swapped for a dark iron one.',
+      label: 'The fenugreek jar was refilled with green cardamom.',
       patch(plan) {
-        byId(plan, 'brass-scale').brass = c('#4a5158', 0.08);
-        byId(plan, 'brass-scale').pan = c('#6c7377', 0.08);
+        byId(plan, 'jar-fenugreek').contents = c('#6f9a3a');
       },
     },
     {
-      id: 'cat-fur',
-      label: 'The cat is a grey tabby tonight, not a ginger one.',
+      id: 'paprika-pile-higher',
+      label: 'The paprika cone was heaped higher than it was by day.',
       patch(plan) {
-        const cat = byId(plan, 'stall-cat');
-        cat.fur = c('#8c8a86', 0.08);
-        cat.furDark = c('#5d5b58', 0.08);
-        cat.stripe = c('#3f3d3b', 0.08);
+        const cone = byId(plan, 'cone-paprika');
+        cone.h = 166;
+        cone.y = 290;
       },
     },
     {
-      id: 'slate-today',
-      label: 'The slate says TOMORROW.',
-      patch(plan) { byId(plan, 'price-slate').lines[0].text = 'TOMORROW'; },
+      id: 'scale-iron',
+      label: 'The brass scale was swapped for one of dark iron.',
+      patch(plan) {
+        const scale = byId(plan, 'scale-brass');
+        scale.brass = c('#3f4650');
+        scale.pan = c('#4a515b');
+      },
     },
     {
-      id: 'chilli-bowl',
-      label: 'The chilli bowl holds pale seed, not red chilli.',
-      patch(plan) { byId(plan, 'bowl-chilli').contents = c('#efe0bd', 0.07); },
+      id: 'cat-grey',
+      label: 'The cat turned out to be a grey tabby.',
+      patch(plan) {
+        const cat = byId(plan, 'cat-counter');
+        cat.fur = c('#9aa0a6');
+        cat.furDark = c('#6f757c');
+        cat.stripe = c('#565b61');
+      },
     },
     {
-      id: 'lemon-two',
-      label: 'Two lemons are missing from the bowl.',
-      patch(plan) { byId(plan, 'lemon-bowl').count = 5; },
+      id: 'slate-tomorrow',
+      label: 'The slate was rewritten to promise tomorrow instead of today.',
+      patch(plan) {
+        byId(plan, 'slate-prices').lines[0].text = 'TOMORROW';
+      },
     },
     {
-      id: 'tin-paprika-band',
-      label: 'The paprika tin has a blue band, not a gold one.',
-      patch(plan) { byId(plan, 'tin-paprika').band = c('#2d5d80', 0.08); },
+      id: 'chilli-bowl-seed',
+      label: 'The chilli bowl was filled with pale seed instead.',
+      patch(plan) {
+        const bowl = byId(plan, 'bowl-chilli');
+        bowl.contents = c('#e7d9a8');
+        bowl.specks = c('#8a6a3a');
+      },
+    },
+    {
+      id: 'lemons-two-missing',
+      label: 'Two lemons went missing from the bowl.',
+      patch(plan) {
+        byId(plan, 'lemons-bowl').count = 5;
+      },
+    },
+    {
+      id: 'tin-band-blue',
+      label: 'The paprika tin was given a blue band.',
+      patch(plan) {
+        byId(plan, 'tin-paprika').band = c('#2f5f8a');
+      },
     },
   ];
-  return [dawn, noon, lamplit][index] ?? dawn;
+
+  if (index === 0) return dawn;
+  if (index === 1) return noon;
+  return lamplit;
 }

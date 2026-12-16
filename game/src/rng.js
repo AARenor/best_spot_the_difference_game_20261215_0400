@@ -1,27 +1,36 @@
-// A small deterministic generator, so ?seed=N gives a different arrangement of the same stall on
-// every machine and the same frames for the same seed: nothing here reaches for Math.random.
+// A tiny deterministic generator, so `?seed=N` gives the same small variation of the stall on every
+// machine and every reload. Nothing here is random in the cryptographic sense; it only has to look
+// hand-placed rather than machine-placed.
+
+/** A xorshift generator seeded from a number, returning a function to 0..1. */
 export function makeRandom(seed) {
-  let state = (Math.imul(seed | 0, 0x9e3779b1) ^ 0x5f3759df) >>> 0;
-  if (state === 0) state = 0x2545f491;
-  return function next() {
+  let state = (Math.round(seed) >>> 0) || 0x9e3779b9;
+  return function random() {
     state ^= state << 13;
     state >>>= 0;
     state ^= state >>> 17;
     state ^= state << 5;
     state >>>= 0;
-    return state / 0x100000000;
+    return state / 4294967296;
   };
 }
 
-/** Nudge each item of a plan by a couple of pixels from `random`, keeping everything on its shelf. */
-export function jitter(plan, random, amount = 3) {
-  const moved = structuredClone(plan);
-  for (const item of moved) {
-    if (item.kind === 'wall' || item.kind === 'counter' || item.kind === 'awning') continue;
-    const dx = Math.round((random() - 0.5) * 2 * amount);
-    const dy = Math.round((random() - 0.5) * 2 * amount);
-    if (typeof item.x === 'number') item.x += dx;
-    if (typeof item.y === 'number') item.y += dy;
-  }
-  return moved;
+// The three pieces that must stay exactly where they are: they frame the print, so nudging them
+// would move the sheet's edges rather than the stall's goods.
+const FIXED = new Set(['wall', 'counter', 'awning']);
+
+/**
+ * A copy of the plan with each loose item nudged a couple of pixels off its plan position, so the
+ * stall looks hand-set. The wall, counter and awning are never moved.
+ */
+export function jitter(plan, random, amount = 2.4) {
+  return plan.map((item) => {
+    const copy = JSON.parse(JSON.stringify(item));
+    if (FIXED.has(copy.kind)) return copy;
+    const dx = (random() * 2 - 1) * amount;
+    const dy = (random() * 2 - 1) * amount;
+    if (typeof copy.x === 'number') copy.x = Math.round((copy.x + dx) * 10) / 10;
+    if (typeof copy.y === 'number') copy.y = Math.round((copy.y + dy) * 10) / 10;
+    return copy;
+  });
 }

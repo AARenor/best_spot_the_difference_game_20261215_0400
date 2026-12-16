@@ -1,58 +1,48 @@
-// The staged frames behind ?shot=start|play|end. A frame is the real board put into the state a player
-// would reach a little way into a real run, by playing the game's own rules forward - finds recorded
-// through recordFind, the clock left at the seconds a hunt that pace would leave, the hint spent
-// through spendHint - so nothing in a screenshot is a drawing the game cannot show.
-import * as session from './session.js';
+// The staged frames the screenshots are taken from. Each pose is played forward through the real
+// rules in session.js, so a still frame shows exactly the state a player could be in.
 
-const STAGE_SECONDS = 2.5;
+import { settlePass, spendHint, stage } from './session.js';
 
-/**
- * The changes a frame should show as found: a number means the first that many, a list of numbers
- * means exactly those, and an empty list means none yet.
- */
+/** Turn `?found=` into change ids: a number takes the first N, an array of numbers takes exactly those. */
 export function idsToFound(pass, found) {
-  if (Array.isArray(found)) {
-    const wanted = new Set(found);
-    return pass.changes.filter((change) => wanted.has(change.number)).map(({ id }) => id);
+  if (typeof found === 'number' && Number.isFinite(found)) {
+    return pass.changes.slice(0, Math.max(0, Math.round(found))).map((change) => change.id);
   }
-  return pass.changes.slice(0, Math.max(0, Math.min(pass.changes.length, found))).map(({ id }) => id);
+  if (Array.isArray(found)) {
+    const wanted = new Set(found.map(Number));
+    return pass.changes.filter((change) => wanted.has(change.number)).map((change) => change.id);
+  }
+  return [];
 }
 
 /**
- * Put `run` into the named frame and return the seconds the board should draw at.
- * start: the first pass, before the first click, the banner up.
- * play:  a pass part-solved, with the chosen changes ringed, an optional hint ring and lens.
- * end:   the last pass cleared and the run won.
+ * Pose a run for `?shot=`: `start` leaves the first pass untouched, `play` stages a pass with some
+ * finds and a clock from `options.seconds` (and an optional hint), `end` clears the last pass and
+ * wins. Returns the same run, ready to draw one frame at `options.at` seconds.
  */
-export function poseShot(run, name, options) {
-  const { index, found, hint, seconds, missAt } = options;
+export function poseShot(run, name, options = {}) {
+  const at = Number.isFinite(options.at) ? options.at : 2.5;
+  const last = run.passes.length - 1;
+  const seconds = Number.isFinite(options.seconds) ? options.seconds : null;
+
   if (name === 'end') {
-    const last = run.passes.length - 1;
-    // The last pass solved, with a few changes of the earlier passes left unringed so the frame still
-    // shows the whole run rather than ten identical marks.
-    session.stage(run, last, run.passes[last].changes.map(({ id }) => id));
-    run.startedAt = 1;
-    run.timeLeft = 17.4;
-    session.settlePass(run, STAGE_SECONDS);
-    return STAGE_SECONDS;
+    const pass = run.passes[last];
+    stage(run, last, pass.changes.map((change) => change.id));
+    if (seconds !== null) run.timeLeft = seconds;
+    settlePass(run, at);
+    return run;
   }
+
   if (name === 'play') {
+    const index = Math.max(0, Math.min(last, Math.round(options.pass ?? 0)));
     const pass = run.passes[index];
-    const ids = idsToFound(pass, found);
-    session.stage(run, index, ids);
-    run.startedAt = 1;
-    run.streak = ids.length;
-    run.bestStreak = ids.length;
-    run.timeLeft = seconds;
-    if (hint) session.spendHint(run, STAGE_SECONDS);
-    if (missAt) {
-      run.misses = 1;
-      run.lastMissAt = STAGE_SECONDS;
-      run.streak = 0;
-    }
-    return STAGE_SECONDS;
+    stage(run, index, idsToFound(pass, options.found ?? 3));
+    if (options.hint) spendHint(run, at);
+    // The clock is set last, so `?seconds=` is exactly what the still frame reads.
+    if (seconds !== null) run.timeLeft = seconds;
+    return run;
   }
-  session.stage(run, 0, []);
-  run.timeLeft = session.RULES.secondsPerPass;
-  return STAGE_SECONDS;
+  stage(run, 0, []);
+  if (seconds !== null) run.timeLeft = seconds;
+  return run;
 }

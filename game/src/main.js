@@ -1,389 +1,496 @@
-// The board: it builds the three passes, measures every change off the two prints, and runs the game.
-// The left print is the stall as painted; the right print is the same plan with the pass's changes
-// patched in. A click on either print is resolved by the measured rings, so a find is a hit on the
-// change itself and nowhere else. The magnifier follows the pointer and shows the print under it at
-// 2.3x, which is how a difference hidden inside a row of lookalikes is confirmed.
-import { BOARD, PANEL, PANELS, CHIPS, STATUS, printAt } from './layout.js';
+// The board: builds the three passes, measures every change off the two prints, paints them once
+// into cached canvases, and runs the clock, the input and the frame loop around them. Every draw
+// step is guarded, so a mistake in one painter leaves the rest of the board alive instead of
+// blanking the page.
+
+import { BOARD, PANEL, PANELS, CHIPS, printAt } from './layout.js';
+import { PASSES, build } from './market.js';
 import { paintPlan } from './figures.js';
-import { measureChanges, changeAt } from './compare.js';
 import { makeRandom, jitter } from './rng.js';
-import { drawHud, drawPassClear, hitHint } from './hud.js';
-import { drawRing, drawPop, drawHint, drawMiss, drawCrosshair, drawProbe, drawTag, drawLens } from './marks.js';
+import { measureChanges, changeAt } from './compare.js';
 import * as session from './session.js';
-import * as sound from './audio.js';
-import * as market from './market.js';
+import {
+  newRun, passOf, keyOf, recordFind, recordMiss, spendHint, tick, settlePass,
+} from './session.js';
+import { drawHud, drawPassClear, hitHint } from './hud.js';
+import {
+  drawRing, drawPop, drawHint, drawMiss, drawCrosshair, drawLens, drawProbe, drawTag,
+} from './marks.js';
 import { poseShot } from './shots.js';
+import * as audio from './audio.js';
 
-const canvas = document.querySelector('#board');
-const ctx = canvas.getContext('2d');
-const status = document.querySelector('#status');
-const params = new URLSearchParams(location.search);
+const params = new URLSearchParams(window.location.search);
 
-const SHOTS = ['start', 'play', 'end'];
-const requestedShot = params.get('shot');
-const shot = SHOTS.includes(requestedShot) ? requestedShot : null;
-const POP_TIME = 0.55;
-const MISS_TIME = 0.42;
-const PASS_CLEAR_TIME = 1.7;
-
-function integerParam(name, fallback) {
+/** A numeric query parameter, or `fallback` when it is missing or not a number. */
+function numberParam(name, fallback) {
   const raw = params.get(name);
-  const value = raw && raw.trim() ? Number(raw) : NaN;
-  return Number.isSafeInteger(value) ? value : fallback;
+  if (raw === null || raw.trim() === '') return fallback;
+  const value = Number.parseFloat(raw);
+  return Number.isFinite(value) ? value : fallback;
 }
 
-/** A comma list of change numbers, as ?found=1,3,6 asks for; null when the parameter is absent. */
-function numberList(name) {
-  const raw = params.get(name);
-  if (!raw || !raw.trim()) return null;
-  const numbers = raw.split(',').map((part) => Number(part.trim())).filter((n) => Number.isSafeInteger(n) && n > 0);
-  return numbers.length ? numbers : null;
+const shot = params.get('shot');
+const seed = Math.round(numberParam('seed', 1));
+const passIndex = Math.max(0, Math.min(PASSES.length - 1, Math.round(numberParam('pass', 1)) - 1));
+const foundParam = (() => {
+  const raw = params.get('found');
+  if (!raw) return null;
+  const pieces = raw.split(',').map((piece) => Number.parseFloat(piece)).filter((value) => Number.isFinite(value));
+  if (!pieces.length) return null;
+  return raw.includes(',') ? pieces : pieces[0];
+})();
+const hintParam = params.get('hint') === '1';
+const secondsParam = params.has('seconds') ? numberParam('seconds', 42) : null;
+const lensOn = params.get('lens') !== 'off';
+const lensZoom = Math.max(1.2, Math.min(4, numberParam('zoom', 2.2)));
+const lensPrint = Math.max(0, Math.min(1, Math.round(numberParam('lensprint', 0))));
+// A staged still shows the lens only when the URL says where to put it; a played board shows it
+// under the pointer.
+const lensAtStart = Boolean(shot) && (params.has('lensx') || params.has('lensy'));
+
+const board = document.getElementById('board');
+board.width = BOARD.w;
+board.height = BOARD.h;
+const status = document.getElementById('status');
+
+/**
+ * Measure one pass: jitter its plan with its own seed, then diff every change off the two prints.
+ * A change that paints nothing is dropped with a logged error rather than taking the whole page
+ * down, so one bad item in the art cannot blank the board.
+ */
+function measurePass(index) {
+  const built = build(index);
+  const plan = jitter(built.plan, makeRandom(seed + index * 7919));
+  const cover = { plan, title: built.title, kicker: built.kicker };
+  try {
+    return measureChanges({ ...cover, changes: built.changes });
+  } catch (error) {
+    console.error(`Spice Row: measuring ${built.title} failed, measuring its changes one by one`, error);
+    const kept = [];
+    for (const change of built.changes) {
+      try {
+        kept.push(measureChanges({ ...cover, changes: [change] }).changes[0]);
+      } catch (alone) {
+        console.error(`Spice Row: dropping change ${change.id}`, alone);
+      }
+    }
+    return { ...cover, changes: kept.map((change, at) => ({ ...change, number: at + 1 })) };
+  }
 }
 
-const seed = integerParam('seed', 1);
-if (params.get('sound') === 'off' && !sound.isMuted()) sound.toggle();
+// The three passes, each jittered by its own seed and measured against its own base plan.
+const passes = PASSES.map((_, index) => measurePass(index));
 
-/** The three passes, each with every change measured off its own two prints. */
-const passes = market.PASSES.map((light, index) => {
-  const built = market.build(index);
-  const random = makeRandom(seed + index * 7919);
-  const plan = jitter(built.plan, random, 2);
-  return measureChanges({
-    plan, changes: built.changes, title: built.title, kicker: built.kicker,
-  });
-});
-
-const patchedPlans = new WeakMap();
-const printImages = new WeakMap();
-const drawErrors = new WeakSet();
-
-/** The right-hand print's plan: the left print's plan with this pass's changes applied. */
-function patchedPlan(pass) {
-  let plan = patchedPlans.get(pass);
+// The right-hand print's plan: the base plan with every one of the pass's changes applied.
+const patchedPlan = new WeakMap();
+function rightPlanOf(measured) {
+  let plan = patchedPlan.get(measured);
   if (!plan) {
-    plan = structuredClone(pass.plan);
-    for (const change of pass.changes) change.patch(plan);
-    patchedPlans.set(pass, plan);
+    plan = JSON.parse(JSON.stringify(measured.plan));
+    for (const change of measured.changes) change.patch(plan);
+    patchedPlan.set(measured, plan);
   }
   return plan;
 }
 
-/** One print painted to an offscreen canvas, so the board blits it and the lens can magnify it. */
-function printImage(plan) {
-  let image = printImages.get(plan);
-  if (!image) {
-    image = document.createElement('canvas');
-    image.width = PANEL.w;
-    image.height = PANEL.h;
-    paintPlan(image.getContext('2d'), plan);
-    printImages.set(plan, image);
+// Each print painted once per pass and kept, so a frame is two blits rather than two repaints. Each
+// item is painted behind its own guard, so one broken painter costs its own shape and nothing after it.
+const printCache = new Map();
+function paintPrint(ctx, plan, label) {
+  for (const item of plan) {
+    try {
+      paintPlan(ctx, [item]);
+    } catch (error) {
+      console.error(`Spice Row: ${label} could not paint ${item.id}`, error);
+    }
   }
-  return image;
+}
+function printCanvas(index, print) {
+  const key = `${index}:${print}`;
+  let canvas = printCache.get(key);
+  if (!canvas) {
+    const measured = passes[index];
+    const plan = print === 0 ? measured.plan : rightPlanOf(measured);
+    canvas = document.createElement('canvas');
+    canvas.width = PANEL.w;
+    canvas.height = PANEL.h;
+    paintPrint(canvas.getContext('2d'), plan, `${measured.title}, ${print === 0 ? 'left' : 'right'} print`);
+    printCache.set(key, canvas);
+  }
+  return canvas;
 }
 
-let run = session.newRun(passes);
-let clockAt = 0;
+let run = newRun(passes);
 
 const view = {
+  phase: 'start',
+  t: 0,
+  muted: audio.isMuted(),
+  shot: shot || null,
   pointer: null,
-  key: { print: 0, x: PANEL.w / 2, y: PANEL.h / 2, active: false },
+  hoverHint: false,
+  keyboard: false,
+  probe: { print: 0, x: PANEL.w / 2, y: PANEL.h / 2 },
+  lens: {
+    on: lensOn,
+    // The magnifier sits where the pointer is, and in a staged still at lensx/lensy.
+    show: lensAtStart,
+    print: lensPrint,
+    x: numberParam('lensx', 302),
+    y: numberParam('lensy', 298),
+    zoom: lensZoom,
+  },
   miss: null,
-  hintHover: false,
-  muted: sound.isMuted(),
-  lens: null,
-  lensOn: true,
+  clearAt: 0,
+  foundTimes: new Map(),
 };
 
-/**
- * Put the board into the frame the URL asks for: ?shot=start|play|end, ?pass=N, ?found=<count|list>,
- * ?hint=1, ?seconds=N, ?lens=off, ?lensx=/lensy=. Everything it sets is state the real rules can
- * reach; nothing here draws a frame the game could not show a second later.
- */
-function stage() {
-  const fallbackPass = shot === 'start' ? 1 : shot === 'end' ? 3 : 2;
-  const passIndex = Math.max(0, Math.min(passes.length - 1, integerParam('pass', fallbackPass) - 1));
-  const wanted = numberList('found');
-  const found = wanted ?? Math.max(0, integerParam('found', 3));
-  const seconds = Number(params.get('seconds')) || (passIndex === 2 ? 11.2 : 23.6);
-  const secondsForShot = shot === 'start' ? session.RULES.secondsPerPass : Math.max(1, Math.min(session.RULES.secondsPerPass, seconds));
-  poseShot(run, shot ?? 'start', {
-    index: passIndex,
-    found,
-    hint: params.get('hint') === '1',
-    seconds: secondsForShot,
-    missAt: params.get('miss') === '1',
-  });
-  view.miss = params.get('miss') === '1' ? { x: 0, y: 0, print: 1, at: 2.5 } : null;
-  if (shot === 'play') {
-    const ringed = session.passOf(run).changes.filter((one) => run.found.has(session.keyOf(run, one)));
-    const focus = ringed[ringed.length - 1] ?? session.passOf(run).changes[0];
-    const lensX = integerParam('lensx', Math.round(Math.min(PANEL.w - 92, focus.cx + 108)));
-    const lensY = integerParam('lensy', Math.round(Math.max(92, Math.min(PANEL.h - 92, focus.cy + 86))));
-    view.lens = { print: integerParam('lensprint', 1), x: lensX, y: lensY, zoom: Number(params.get('zoom')) || 2.3 };
-    view.lensOn = params.get('lens') !== 'off';
-    view.pointer = null;
-  }
-}
+if (params.get('sound') === 'off' && !audio.isMuted()) audio.toggle();
+view.muted = audio.isMuted();
 
-function guard(draw, ...args) {
-  ctx.save();
+// A guard per drawing step: an error is reported once and then that step is skipped, so the rest
+// of the board keeps painting.
+const broken = new Set();
+function guard(label, paint) {
   try {
-    draw(ctx, ...args);
+    paint();
   } catch (error) {
-    if (!drawErrors.has(draw)) {
-      drawErrors.add(draw);
-      console.error(`Could not draw ${draw.name}`, error);
-    }
-  } finally {
-    ctx.restore();
-  }
-}
-
-function drawPrint(ctx, pass, print) {
-  const { x, y } = PANELS[print];
-  const plan = print === 0 ? pass.plan : patchedPlan(pass);
-  ctx.drawImage(printImage(plan), x, y);
-}
-
-function drawMissOnPrint(ctx, point, age) {
-  const { x, y } = PANELS[point.print];
-  ctx.save();
-  try {
-    ctx.beginPath();
-    ctx.rect(x, y, PANEL.w, PANEL.h);
-    ctx.clip();
-    drawMiss(ctx, point, age);
-  } finally {
-    ctx.restore();
-  }
-}
-
-function render(seconds) {
-  const pass = session.passOf(run);
-  guard(drawHud, run, view, seconds);
-  if (playing() && run.passDoneAt !== null) guard(drawPassClear, run);
-  const age = run.lastFind ? seconds - run.lastFindAt : 9;
-  const hintShown = run.hintAt && seconds < run.hintUntil && !run.lost;
-  for (let print = 0; print < PANELS.length; print += 1) {
-    guard(drawPrint, pass, print);
-  }
-  // The glass goes under the marks: a ring a find has earned always reads, even where the player is
-  // holding the magnifier.
-  if (view.lens) guard(drawLensFor, pass);
-  for (let print = 0; print < PANELS.length; print += 1) {
-    for (const change of pass.changes) {
-      if (!run.found.has(session.keyOf(run, change))) continue;
-      const latest = change === run.lastFind;
-      guard(drawRing, change, print, { age: latest ? age : 9 });
-      if (latest && age < POP_TIME) guard(drawPop, change, print, age);
-    }
-    if (hintShown) guard(drawHint, run.hintAt, print, seconds);
-  }
-  // A small tag on each print's own awning names it, so the two pictures read as a pair at a glance
-  // even when the sheet is shrunk: the left is the stall, the right the same stall with the changes.
-  for (let print = 0; print < PANELS.length; print += 1) {
-    guard(drawTag, PANELS[print].x + PANEL.w / 2, PANELS[print].y + 22, print === 0 ? 'THE STALL' : 'THE SAME STALL, ALTERED');
-  }
-  if (view.miss && seconds - view.miss.at < MISS_TIME) guard(drawMissOnPrint, view.miss, seconds - view.miss.at);
-  if (playing() && view.key.active) guard(drawProbe, view.key);
-  else if (view.pointer && playing()) {
-    for (let print = 0; print < PANELS.length; print += 1) guard(drawCrosshair, view.pointer, print);
-  }
-}
-
-/** The magnifier, standing where the player last confirmed a change, or following the pointer. */
-function drawLensFor(ctx, pass) {
-  if (!view.lensOn) return;
-  const spot = view.pointer ?? view.lens;
-  const print = spot.print ?? 1;
-  const plan = print === 0 ? pass.plan : patchedPlan(pass);
-  drawLens(ctx, printImage(plan), print, { x: spot.x, y: spot.y, zoom: view.lens.zoom ?? 2.3 });
-}
-
-function playing() {
-  return run.startedAt !== 0 && !run.won && !run.lost;
-}
-
-function updateClock(seconds) {
-  if (!playing()) return;
-  if (run.passDoneAt !== null) {
-    if (seconds - run.passDoneAt < PASS_CLEAR_TIME) return;
-    const outcome = session.settlePass(run, seconds);
-    clockAt = seconds;
-    view.miss = null;
-    view.lens = null;
-    if (outcome === 'advanced') sound.playFieldEnd();
-    else if (outcome === 'won') sound.playWin();
-    return;
-  }
-  const before = Math.ceil(run.timeLeft);
-  const dt = Math.max(0, seconds - clockAt);
-  clockAt = Math.max(seconds, clockAt);
-  if (session.tick(run, dt) === 'lost') sound.playLost();
-  else {
-    const second = Math.ceil(run.timeLeft);
-    if (second < 12 && second < before) sound.playTick(second);
-  }
-}
-
-function announce() {
-  if (!status) return;
-  let message;
-  if (run.won) message = `All ${run.found.size} changes found. Press Space to play again.`;
-  else if (run.lost) message = 'The lamps went out. Press Space to try again.';
-  else if (!run.startedAt) message = 'Spice Row. Press Space to start. Twenty-four changes over three lights.';
-  else {
-    const pass = session.passOf(run);
-    message = `${pass.title}. ${session.remaining(run)} changes left on this pass. ${run.hintsLeft} hints left.`;
-    if (run.misses && (!run.lastFind || run.lastMissAt > run.lastFindAt || run.streak === 0)) {
-      message += ` ${run.misses} ${run.misses === 1 ? 'miss' : 'misses'}.`;
-    } else if (run.lastFind) {
-      message += ` ${run.lastFind.label} +${session.RULES.findBonus}s, streak ${run.streak}.`;
+    if (!broken.has(label)) {
+      broken.add(label);
+      console.error(`Spice Row: ${label} failed to draw`, error);
     }
   }
-  if (status.textContent !== message) status.textContent = message;
 }
 
-function frame(now) {
-  const seconds = shot === null ? now / 1000 : 2.5;
-  if (shot === null) updateClock(seconds);
-  render(seconds);
-  announce();
-  window.__frameReady = true;
-  if (shot === null) requestAnimationFrame(frame);
-}
-
-function restart(seconds) {
-  run = session.newRun(passes);
-  run.startedAt = seconds || Number.EPSILON;
-  clockAt = seconds;
-  view.miss = null;
-  view.lens = null;
-  Object.assign(view.key, { print: 0, x: PANEL.w / 2, y: PANEL.h / 2, active: false });
-}
-
-function search(point, seconds) {
-  if (!playing() || run.passDoneAt !== null) return;
-  const change = changeAt(session.passOf(run), point.x, point.y);
-  if (change) {
-    if (run.found.has(session.keyOf(run, change))) return;
-    session.recordFind(run, change, seconds);
-    view.lens = { print: point.print, x: change.cx, y: change.cy, zoom: 2.3 };
-    sound.playFind(change.number);
-  } else {
-    const { x, y } = PANELS[point.print];
-    view.miss = { x: x + point.x, y: y + point.y, print: point.print, at: seconds };
-    session.recordMiss(run, seconds);
-    sound.playMiss();
-    updateClock(seconds);
-  }
-}
-
-function hint(seconds) {
-  if (!playing() || run.passDoneAt !== null || !session.spendHint(run, seconds)) return;
-  sound.playHint();
-  updateClock(seconds);
-}
-
-function eventPoint(event) {
-  const bounds = canvas.getBoundingClientRect();
+/** The board coordinates of a pointer or touch event. */
+function boardPointOf(event) {
+  const rect = board.getBoundingClientRect();
   return {
-    x: (event.clientX - bounds.left) * BOARD.w / bounds.width,
-    y: (event.clientY - bounds.top) * BOARD.h / bounds.height,
+    x: (event.clientX - rect.left) * (BOARD.w / Math.max(1, rect.width)),
+    y: (event.clientY - rect.top) * (BOARD.h / Math.max(1, rect.height)),
   };
 }
 
-function localPoint({ x, y }) {
-  const print = printAt(x, y);
-  if (print === -1) return null;
-  return { print, x: x - PANELS[print].x, y: y - PANELS[print].y };
+/** The probe in board coordinates. */
+function probeBoardPoint() {
+  const panel = PANELS[view.probe.print] || PANELS[0];
+  return { x: panel.x + view.probe.x, y: panel.y + view.probe.y };
 }
 
-function onBanner({ x, y }) {
-  return x >= CHIPS.x && x < CHIPS.x + CHIPS.w && y >= CHIPS.y && y < STATUS.y + STATUS.h;
+/** Put the probe at a board point, clamping it into whichever print it lands nearest. */
+function setProbe(bx, by) {
+  const print = printAt(bx, by);
+  const nearest = print >= 0 ? print : Math.abs(bx - (PANELS[0].x + PANEL.w / 2)) <= Math.abs(bx - (PANELS[1].x + PANEL.w / 2)) ? 0 : 1;
+  const panel = PANELS[nearest];
+  view.probe = {
+    print: nearest,
+    x: Math.max(34, Math.min(PANEL.w - 34, bx - panel.x)),
+    y: Math.max(40, Math.min(PANEL.h - 40, by - panel.y)),
+  };
 }
 
-function pointerMove(event) {
-  const point = eventPoint(event);
-  view.pointer = localPoint(point);
-  view.hintHover = hitHint(point.x, point.y);
-  view.key.active = false;
-  canvas.style.cursor = view.pointer ? 'none' : view.hintHover || (!playing() && onBanner(point)) ? 'pointer' : '';
+/** The accessible line of text: what just happened, for a reader who cannot see the prints. */
+function announce() {
+  if (!status) return;
+  const pass = passOf(run);
+  const left = pass.changes.filter((change) => !run.found.has(keyOf(run, change))).length;
+  let line;
+  if (view.phase === 'start') line = `${pass.title}. ${pass.changes.length} differences. Click either print or press Space to begin.`;
+  else if (view.phase === 'won') line = `Every difference found. ${session.totalFound(run)} of ${session.totalChanges(run)} across three passes.`;
+  else if (view.phase === 'lost') line = `The clock ran out on ${pass.title}. ${session.totalFound(run)} of ${session.totalChanges(run)} found. Press R to try again.`;
+  else line = `${pass.title}. ${left} differences left. ${Math.ceil(run.timeLeft)} seconds on the clock.`;
+  status.textContent = line;
 }
 
-function pointerLeave() {
-  view.pointer = null;
-  view.hintHover = false;
-  canvas.style.cursor = '';
+/** Begin the run from the start banner. */
+function begin() {
+  if (view.phase !== 'start') return;
+  view.phase = 'play';
+  run.startedAt = view.t;
+  announce();
 }
 
-function pointerDown(event) {
-  if (event.button !== 0) return;
-  const point = eventPoint(event);
-  const seconds = performance.now() / 1000;
-  const wasPlaying = playing();
-  updateClock(seconds);
-  if (!playing()) {
-    if (!wasPlaying && onBanner(point)) restart(seconds);
+/** Start the whole thing again from the first pass. */
+function restart() {
+  run = newRun(passes);
+  exposed.run = run;
+  run.startedAt = view.t;
+  view.phase = 'play';
+  view.foundTimes = new Map();
+  view.miss = null;
+  view.lens.show = false;
+  view.lens.print = lensPrint;
+  view.lens.x = numberParam('lensx', 302);
+  view.lens.y = numberParam('lensy', 298);
+  view.keyboard = false;
+  announce();
+}
+
+/** Search one print at a point in that print's own space: a new change is a find, anything else a miss. */
+function searchAt(print, x, y) {
+  if (view.phase === 'start') begin();
+  if (view.phase !== 'play') return;
+  const measured = passes[run.index];
+  const hit = changeAt(measured.changes, x, y);
+  if (hit) {
+    if (run.found.has(keyOf(run, hit))) return; // already ringed: neither a find nor a costly miss
+    const result = recordFind(run, hit, view.t);
+    view.foundTimes.set(keyOf(run, hit), view.t);
+    audio.playFind(run.streak);
+    if (result.done) {
+      view.phase = 'clear';
+      view.clearAt = view.t;
+      audio.playFieldEnd();
+    }
+    announce();
     return;
   }
-  if (hitHint(point.x, point.y)) hint(seconds);
-  else {
-    const local = localPoint(point);
-    if (local) search(local, seconds);
+  recordMiss(run, view.t);
+  view.miss = { x, y, print, at: view.t };
+  audio.playMiss();
+  if (run.timeLeft <= 0) {
+    run.lost = true;
+    view.phase = 'lost';
+    audio.playLost();
   }
+  announce();
 }
 
-function walk(key, step) {
-  const probe = view.key;
-  if (!probe.active && view.pointer) Object.assign(probe, view.pointer);
-  probe.active = true;
-  if (key === 'arrowup') probe.y -= step;
-  if (key === 'arrowdown') probe.y += step;
-  if (key === 'arrowleft') probe.x -= step;
-  if (key === 'arrowright') probe.x += step;
-  if (probe.x < 0 && probe.print > 0) {
-    probe.x += PANEL.w;
-    probe.print -= 1;
-  } else if (probe.x >= PANEL.w && probe.print < PANELS.length - 1) {
-    probe.x -= PANEL.w;
-    probe.print += 1;
+/** Spend a hint: it costs time and rings the next unfound change for a few seconds. */
+function takeHint() {
+  if (view.phase === 'start') begin();
+  if (view.phase !== 'play') return;
+  const change = spendHint(run, view.t);
+  if (!change) return;
+  audio.playHint();
+  if (run.timeLeft <= 0) {
+    run.lost = true;
+    view.phase = 'lost';
+    audio.playLost();
   }
-  probe.x = Math.max(0, Math.min(PANEL.w - 1, probe.x));
-  probe.y = Math.max(0, Math.min(PANEL.h - 1, probe.y));
+  announce();
 }
 
-function keyDown(event) {
-  if (event.metaKey || event.ctrlKey || event.altKey) return;
-  const key = event.key.toLowerCase();
-  const arrow = key === 'arrowleft' || key === 'arrowright' || key === 'arrowup' || key === 'arrowdown';
-  const submit = key === ' ' || key === 'enter';
-  if (!arrow && !submit && key !== 'escape' && key !== 'h' && key !== 'r' && key !== 'm') return;
-  event.preventDefault();
-  if (event.repeat && !arrow) return;
-  if (key === 'escape') {
-    view.key.active = false;
+/** Whether a board point is on the banner that starts or restarts the run. */
+function onBanner(x, y) {
+  return x >= CHIPS.x && x <= CHIPS.x + CHIPS.w && y >= CHIPS.y && y <= CHIPS.y + CHIPS.h;
+}
+
+// The state the screenshot tool reads. The object is stable, so a reader can hold it across a
+// restart while `run` is swapped underneath.
+const exposed = { run, passes, session, patchedPlan, view };
+window.__spice = exposed;
+
+/** Paint one whole frame: chrome, the two prints, the lens, then every mark over them. */
+function drawFrame(seconds) {
+  const ctx = board.getContext('2d');
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+
+  guard('hud', () => drawHud(ctx, run, view, seconds));
+
+  guard('prints', () => {
+    for (let print = 0; print < PANELS.length; print += 1) {
+      ctx.drawImage(printCanvas(run.index, print), PANELS[print].x, PANELS[print].y);
+    }
+  });
+
+  if (view.lens.on && view.lens.show) {
+    guard('lens', () => drawLens(ctx, printCanvas(run.index, view.lens.print), view.lens.print, {
+      x: view.lens.x, y: view.lens.y, zoom: view.lens.zoom, radius: 64,
+    }));
+  }
+
+  const pass = passOf(run);
+  guard('rings', () => {
+    for (const change of pass.changes) {
+      const key = keyOf(run, change);
+      if (!run.found.has(key)) continue;
+      const at = view.foundTimes.get(key);
+      const age = at === undefined ? 9 : Math.max(0, seconds - at);
+      for (let print = 0; print < PANELS.length; print += 1) drawRing(ctx, change, print, { age });
+    }
+  });
+
+  guard('pop', () => {
+    const age = run.lastFind ? seconds - run.lastFindAt : -1;
+    if (!run.lastFind || age < 0 || age > 0.55) return;
+    for (let print = 0; print < PANELS.length; print += 1) drawPop(ctx, run.lastFind, print, age);
+  });
+
+  if (run.hintAt && seconds < run.hintUntil) {
+    guard('hint', () => {
+      for (let print = 0; print < PANELS.length; print += 1) drawHint(ctx, run.hintAt, print, seconds);
+    });
+  }
+
+  guard('tags', () => {
+    for (let print = 0; print < PANELS.length; print += 1) {
+      const panel = PANELS[print];
+      ctx.save();
+      ctx.translate(panel.x, panel.y);
+      drawTag(ctx, PANEL.w / 2, 22, print === 0 ? 'THE STALL' : 'THE SAME STALL, ALTERED');
+      ctx.restore();
+    }
+  });
+
+  if (view.miss) {
+    const age = seconds - view.miss.at;
+    if (age >= 0 && age <= 0.42) guard('miss', () => drawMiss(ctx, view.miss, age));
+  }
+
+  if (view.phase === 'clear') guard('clear', () => drawPassClear(ctx, run));
+
+  if (view.phase === 'start' || view.phase === 'play') {
+    if (view.keyboard) {
+      guard('probe', () => {
+        const panel = PANELS[view.probe.print] || PANELS[0];
+        ctx.save();
+        ctx.translate(panel.x, panel.y);
+        drawProbe(ctx, { x: view.probe.x, y: view.probe.y });
+        ctx.restore();
+      });
+    } else if (view.pointer && view.pointer.print >= 0) {
+      guard('crosshair', () => drawCrosshair(ctx, view.pointer, view.pointer.print));
+    }
+  }
+
+  exposed.run = run;
+  window.__frameReady = true;
+}
+
+// The pointer and keys: a staged still listens to nothing, a played board to both.
+if (!shot) {
+  // The pointer: a crosshair and the hovering hint card. The lens follows the pointer across a print.
+  board.addEventListener('pointermove', (event) => {
+    const point = boardPointOf(event);
+    const print = printAt(point.x, point.y);
+    view.pointer = { x: point.x, y: point.y, print };
+    view.hoverHint = hitHint(point.x, point.y);
+    if (print >= 0) {
+      view.keyboard = false;
+      if (view.lens.on) {
+        view.lens.show = true;
+        view.lens.print = print;
+        view.lens.x = point.x - PANELS[print].x;
+        view.lens.y = point.y - PANELS[print].y;
+      }
+    }
+  });
+
+  board.addEventListener('pointerleave', () => {
+    view.pointer = null;
+    view.hoverHint = false;
+    view.lens.show = false;
+  });
+
+  board.addEventListener('pointerdown', (event) => {
+    const point = boardPointOf(event);
+    if (hitHint(point.x, point.y)) {
+      takeHint();
+      return;
+    }
+    const print = printAt(point.x, point.y);
+    if (print >= 0) {
+      if (view.phase === 'start') {
+        // The first click anywhere on a print starts the run; the search starts with the next one.
+        begin();
+        return;
+      }
+      searchAt(print, point.x - PANELS[print].x, point.y - PANELS[print].y);
+      return;
+    }
+    if (onBanner(point.x, point.y)) {
+      if (view.phase === 'start') begin();
+      else if (view.phase !== 'play') restart();
+    }
+  });
+}
+
+/** Keys: arrows walk the probe, Space searches, H hints, R restarts, M mutes. */
+function onKey(event) {
+  const { key } = event;
+  const step = event.shiftKey ? 18 : 6;
+  if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown') {
+    event.preventDefault();
+    const at = probeBoardPoint();
+    const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
+    const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
+    setProbe(at.x + dx, at.y + dy);
+    view.keyboard = true;
+    if (view.pointer) view.pointer.print = -1;
     return;
   }
-  const seconds = performance.now() / 1000;
-  updateClock(seconds);
-  if (key === 'm') view.muted = sound.toggle();
-  else if (key === 'r') restart(seconds);
-  else if (key === 'h') hint(seconds);
-  else if (arrow) walk(key, event.shiftKey ? 3 : 12);
-  else if (!playing()) restart(seconds);
-  else {
-    view.key.active = true;
-    search(view.key, seconds);
+  if (key === ' ' || key === 'Spacebar' || key === 'Enter') {
+    event.preventDefault();
+    if (view.phase === 'start') begin();
+    else if (view.phase === 'play') searchAt(view.probe.print, view.probe.x, view.probe.y);
+    else restart();
+    return;
+  }
+  if (key === 'h' || key === 'H') {
+    takeHint();
+    return;
+  }
+  if (key === 'r' || key === 'R') {
+    restart();
+    return;
+  }
+  if (key === 'm' || key === 'M') {
+    audio.toggle();
+    view.muted = audio.isMuted();
   }
 }
 
-stage();
-window.__spice = { get run() { return run; }, passes, session, patchedPlan, view };
-if (shot === null) {
-  canvas.addEventListener('pointermove', pointerMove);
-  canvas.addEventListener('pointerleave', pointerLeave);
-  canvas.addEventListener('pointerdown', pointerDown);
-  window.addEventListener('keydown', keyDown);
+if (shot) {
+  // A staged still: play the rules forward, draw exactly one frame, and leave the page quiet.
+  poseShot(run, shot, {
+    at: 2.5,
+    pass: passIndex,
+    found: foundParam,
+    hint: hintParam,
+    seconds: secondsParam,
+  });
+  view.t = 2.5;
+  view.phase = shot === 'end' ? 'won' : shot === 'start' ? 'start' : 'play';
+  if (shot === 'play') {
+    // A still with the magnifier shows the crosshair it belongs to; without one, the probe.
+    if (view.lens.on && view.lens.show) view.pointer = { x: view.lens.x, y: view.lens.y, print: view.lens.print };
+    else view.keyboard = true;
+  }
+  announce();
+  drawFrame(2.5);
+} else {
+  window.addEventListener('keydown', onKey);
+  let lastFrame = 0;
+  const loop = (now) => {
+    const dt = lastFrame ? Math.min(0.08, Math.max(0, (now - lastFrame) / 1000)) : 0;
+    lastFrame = now;
+    view.t += dt;
+    if (view.phase === 'play') {
+      const before = Math.ceil(run.timeLeft);
+      const state = tick(run, dt);
+      const after = Math.ceil(run.timeLeft);
+      if (run.timeLeft <= 9.5 && run.timeLeft > 0 && after !== before) audio.playTick(after);
+      if (state === 'lost') {
+        view.phase = 'lost';
+        audio.playLost();
+        announce();
+      }
+    } else if (view.phase === 'clear' && view.t - view.clearAt >= 1.7) {
+      const outcome = settlePass(run, view.t);
+      if (outcome === 'won') {
+        view.phase = 'won';
+        audio.playWin();
+      } else {
+        view.phase = 'play';
+      }
+      view.miss = null;
+      announce();
+    }
+    drawFrame(view.t);
+    window.requestAnimationFrame(loop);
+  };
+  announce();
+  window.requestAnimationFrame(loop);
 }
-requestAnimationFrame(frame);
