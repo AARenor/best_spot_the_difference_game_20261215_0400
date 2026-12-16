@@ -275,7 +275,7 @@ export function build(index) {
     {
       id: 'bowl-chilli',
       kind: 'bowl',
-      x: 556,
+      x: 548,
       y: 408,
       w: 40,
       h: 48,
