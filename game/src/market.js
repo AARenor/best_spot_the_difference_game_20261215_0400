@@ -82,7 +82,7 @@ export function build(index) {
   const plan = [
     { id: 'wall-back', kind: 'wall', x: 0, y: 0, w: 604, h: 596, colour: c(s.wall), shade: c(s.wallShade) },
     { id: 'awning-stripes', kind: 'awning', x: -12, y: 0, w: 628, h: 42, stripeA: c(s.awningA), stripeB: c(s.awningB), count: 9 },
-    { id: 'lantern-west', kind: 'lantern', x: 74, y: 176, h: 92, brass: c('#cf9a2f'), lit, glow: '#ffc96b' },
+    { id: 'lantern-west', kind: 'lantern', x: 84, y: 176, h: 92, brass: c('#cf9a2f'), lit, glow: '#ffc96b' },
     { id: 'lantern-east', kind: 'lantern', x: 524, y: 172, h: 86, brass: c('#cf9a2f'), lit, glow: '#ffc96b' },
     { id: 'sign-board', kind: 'sign', x: 152, y: 62, w: 300, h: 68, colour: c('#1e3c5b'), text: light.sign, sub: subtitle(at, light.count) },
     { id: 'chilli-string', kind: 'chilliString', x: 112, y: 118, h: 62, count: 7, colour: c('#c8321f', 0.06), thread: c('#6b3a2a', 0.1) },
@@ -104,13 +104,13 @@ export function build(index) {
     { id: 'tin-paprika', kind: 'tin', x: 134, y: 378, w: 52, h: 76, colour: c('#a8321f', 0.07), band: c('#f0c766', 0.07) },
     { id: 'cone-paprika', kind: 'cone', x: 194, y: 312, w: 136, h: 142, colour: c('#cc2f18', 0.07), tag: 'PAPRIKA', tagColour: c('#f6dcae', 0.05) },
     { id: 'cone-turmeric', kind: 'cone', x: 332, y: 322, w: 130, h: 132, colour: c('#f2a51b', 0.07), tag: 'TURMERIC', tagColour: c('#f6dcae', 0.05) },
-    { id: 'scale-brass', kind: 'scale', x: 472, y: 382, w: 84, h: 72, brass: c('#cc9a31', 0.08), pan: c('#b98a3c', 0.08) },
-    { id: 'bowl-chilli', kind: 'bowl', x: 544, y: 412, w: 42, h: 42, colour: c('#b8452c', 0.07), contents: c('#d8452a', 0.07), specks: 0 },
+    { id: 'scale-brass', kind: 'scale', x: 466, y: 382, w: 78, h: 72, brass: c('#cc9a31', 0.08), pan: c('#b98a3c', 0.08) },
+    { id: 'bowl-chilli', kind: 'bowl', x: 536, y: 410, w: 44, h: 44, colour: c('#b8452c', 0.07), contents: c('#d8452a', 0.07), specks: 0 },
     { id: 'counter-front', kind: 'counter', x: 0, y: 456, w: 604, h: 140, top: c(s.counterTop), front: c(s.counterFront), trim: c('#ffd9a0') },
     { id: 'drawers-row', kind: 'drawers', x: 14, y: 492, w: 286, h: 92, face: c(s.drawers), colour: c(s.counterFront), handle: c('#f3d79c') },
-    { id: 'cloth-counter', kind: 'cloth', x: 314, y: 470, w: 104, h: 124, colour: c('#2f6b7a', 0.08), edge: '#9fd2d8' },
-    { id: 'cat-counter', kind: 'cat', x: 452, y: 468, r: 42, fur: c('#d98a41', 0.08), furDark: c('#a8602c', 0.08), stripe: c('#8d4a22', 0.08), tail: 1 },
-    { id: 'lemons-bowl', kind: 'lemons', x: 486, y: 556, w: 108, r: 15, colour: c('#f7c93c', 0.08), bowlColour: c('#c08046'), count: 7 },
+    { id: 'cloth-counter', kind: 'cloth', x: 314, y: 454, w: 104, h: 108, colour: c('#2f6b7a', 0.08), edge: '#9fd2d8' },
+    { id: 'cat-counter', kind: 'cat', x: 388, y: 464, r: 44, fur: c('#d98a41', 0.08), furDark: c('#a8602c', 0.08), stripe: c('#8d4a22', 0.08), tail: 1 },
+    { id: 'lemons-bowl', kind: 'lemons', x: 452, y: 438, w: 112, r: 15, colour: c('#f7c93c', 0.08), bowlColour: c('#c08046'), count: 7 },
   ];
 
   return { plan, changes: buildChanges(at, c), title: light.title, kicker: subtitle(at, light.count) };
@@ -239,7 +239,10 @@ function buildChanges(index, c) {
     {
       id: 'chilli-bowl-seed',
       label: 'The chilli bowl holds pale seed, not red chilli.',
-      patch(plan) { byId(plan, 'bowl-chilli').contents = c('#efe0bd', 0.07); },
+      patch(plan) {
+        byId(plan, 'bowl-chilli').contents = c('#efe0bd', 0.07);
+        byId(plan, 'bowl-chilli').colour = c('#6c7377', 0.07);
+      },
     },
     {
       id: 'lemons-two-missing',

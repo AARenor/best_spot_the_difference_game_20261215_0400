@@ -27,7 +27,7 @@ export function makeRandom(seed) {
 }
 
 // A whole number in -amount..amount, drawn without bias from the generator.
-export function nudge(random, amount) {
+function nudge(random, amount) {
   const span = Math.round(Math.abs(amount) || 0);
   if (span <= 0) return 0;
   return Math.round(random() * 2 * span) - span;

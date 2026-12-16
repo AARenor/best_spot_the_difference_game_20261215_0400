@@ -160,9 +160,6 @@ export function settlePass(run, seconds) {
   return 'advanced';
 }
 
-// The changes the hint is still ringing, or none once its moment has passed.
-export const activeHint = (run, seconds) => (run.hintAt && seconds <= run.hintUntil ? run.hintAt : null);
-
 // Put the run on a chosen pass with a chosen set of its changes already found, the passes before it
 // counted as found too, and the streak standing at the staged finds. This is how a staged frame gets
 // a board in the middle of a run without inventing state the rules could not reach.

@@ -324,21 +324,7 @@ function pointerDown(event) {
   const wasPlaying = playing();
   updateClock(seconds);
   if (!playing()) {
-    // A click on either print is the board's main control, so on a fresh page it starts the run
-    // and searches where it landed instead of being swallowed by the not-yet-started state.
-    const local = localPoint(point);
-    if (local && !run.won && !run.lost) {
-      restart(seconds);
-      search(local, seconds);
-      return;
-    }
-    // The hint card is a control too, so it starts the run and spends a hint in one gesture.
-    if (hitHint(point.x, point.y) && !run.won && !run.lost) {
-      restart(seconds);
-      hint(seconds);
-      return;
-    }
-    // After a run ends the banner is the restart control, so a stray click on the art is inert.
+    // The banner says a click starts the game, so a click on it starts the game.
     if (!wasPlaying && onBanner(point)) restart(seconds);
     return;
   }

@@ -40,13 +40,10 @@ export function poseShot(run, name, options) {
     const ids = idsToFound(pass, found);
     session.stage(run, index, ids);
     run.startedAt = 1;
-    // The hint is spent first, then the clock is set, so the frame reads exactly the seconds the
-    // query named while the spent charge and the moment the ring started are both real.
-    if (hint) session.spendHint(run, STAGE_SECONDS);
-    run.timeLeft = seconds;
     run.streak = ids.length;
     run.bestStreak = ids.length;
-    if (hint && run.hintAt) run.hintUntil = seconds + 3.6;
+    run.timeLeft = seconds;
+    if (hint) session.spendHint(run, STAGE_SECONDS);
     if (missAt) {
       run.misses = 1;
       run.lastMissAt = STAGE_SECONDS;

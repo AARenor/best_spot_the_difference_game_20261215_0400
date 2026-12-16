@@ -88,23 +88,19 @@ function diffBox(original, changed) {
   return { x0, y0, x1, y1, weight, cx: sumX / weight, cy: sumY / weight };
 }
 
-// The ellipse that holds a diff box: half the box plus an 11 px margin on every side, then held to the
-// room between the ink's centre and the print's edge inset so a ring stays off the cream mount, and —
-// when either side would still be wider than a ring may be — both brought down together so the shape of
-// the mark is kept.
-//
-// The ellipse that holds a diff box: half the box plus an 11 px margin on every side, then held to the
-// room between the ink's centre and the print's edge inset so a ring stays off the cream mount, and —
-// when either side would still be wider than a ring may be — both brought down together so the shape of
-// the mark is kept.
+// The ellipse that holds a diff box: the distance from the ink's centre of mass out to the further edge
+// of its box on each axis, plus an 11 px margin, so an uneven mark whose weight sits to one side is still
+// closed around; then held to the room between that centre and the print's edge inset so a ring stays off
+// the cream mount, and — when either side would still be wider than a ring may be — both brought down
+// together so the shape of the mark is kept.
 //
 // Those two rules can meet at a mark painted close to the rim, where the inset leaves less than 30 px:
 // there the cap wins, as the contract has it, and the ring comes out a little tighter than the readable
 // floor. RING_FLOOR only stops a centre sitting almost on the inset from yielding an ellipse too
 // degenerate to stroke; the stall's art leaves every mark clear of that, so a ring closes around its ink.
 function ringFor(box) {
-  let rx = Math.max(RING_MIN, (box.x1 - box.x0) / 2 + RING_MARGIN);
-  let ry = Math.max(RING_MIN, (box.y1 - box.y0) / 2 + RING_MARGIN);
+  let rx = Math.max(RING_MIN, Math.max(box.cx - box.x0, box.x1 - box.cx) + RING_MARGIN);
+  let ry = Math.max(RING_MIN, Math.max(box.cy - box.y0, box.y1 - box.cy) + RING_MARGIN);
   const roomX = Math.max(RING_FLOOR, Math.min(box.cx - PRINT_INSET, PANEL.w - PRINT_INSET - box.cx));
   const roomY = Math.max(RING_FLOOR, Math.min(box.cy - PRINT_INSET, PANEL.h - PRINT_INSET - box.cy));
   if (rx > roomX) rx = roomX;
@@ -153,19 +149,26 @@ export function measureChanges({ plan, changes, title, kicker }) {
 }
 
 /**
- * The change under a point in a print, if any: the nearest one whose ring the point falls inside. The
- * test is elliptical, so it follows the mark the player can see rather than a box around it, and a
- * ring measured off the ink keeps that promise for every change in all three passes.
+ * The change under a point in a print, if any: the one whose ring the point sits most deeply inside, or
+ * null when no ring holds it at all. The test is elliptical and `slack` widens every ring a little, so a
+ * click that lands just outside the ring the player is aiming at still counts, and the hit area follows
+ * the mark the player can see rather than a box drawn around it.
+ *
+ * "Most deeply inside" is measured as a fraction of each ring's own half-extents rather than in plain
+ * pixels, so where two rings overlap — a cat curled against a drape, a jar beside its neighbour — the
+ * tight ring around a small mark answers a click on its own middle instead of losing it to a wide
+ * neighbour whose ring happens to sweep over the spot.
  */
 export function changeAt(measured, x, y, slack = 12) {
   const list = measured.changes ?? measured;
   let nearest = null;
   let best = Infinity;
   for (const change of list) {
-    const dx = (x - change.cx) / (change.rx + slack);
-    const dy = (y - change.cy) / (change.ry + slack);
-    const reach = dx * dx + dy * dy;
-    if (reach <= 1 && reach < best) {
+    const nx = (x - change.cx) / (change.rx + slack);
+    const ny = (y - change.cy) / (change.ry + slack);
+    const reach = nx * nx + ny * ny;
+    if (reach > 1) continue;
+    if (reach < best) {
       nearest = change;
       best = reach;
     }
